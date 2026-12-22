@@ -10,6 +10,7 @@ import { TreeWorkspace } from "@/components/tree-workspace";
 import { Alert, SegmentedLinks } from "@/components/ui";
 import { profilePhotoUrl } from "@/lib/media";
 import { getPerson, getRelationshipGraph, personBirthSortKey, personLifespan } from "@/lib/people";
+import { importsUrl } from "@/lib/sources";
 import {
   buildTreeGraph,
   isTreeViewMode,
@@ -46,11 +47,21 @@ export default async function TreePage({
     rels?: string;
     /** Count of import warnings; the messages live on the source record. */
     warn?: string;
+    source?: string;
   }>;
 }) {
   const { treeId } = await params;
   const { user, role, isMember } = await requireTreeRole(treeId, "viewer");
-  const { selected, mode: modeRaw, error, imported, people, rels, warn } = await searchParams;
+  const {
+    selected,
+    mode: modeRaw,
+    error,
+    imported,
+    people,
+    rels,
+    warn,
+    source,
+  } = await searchParams;
   const mode: TreeViewMode = isTreeViewMode(modeRaw) ? modeRaw : "both";
 
   const startPerson = await resolveStartingPerson(user?.id ?? null, treeId);
@@ -125,7 +136,18 @@ export default async function TreePage({
           GEDCOM import complete: {people ?? "?"} people and {rels ?? "?"} relationships.{" "}
           {warn && (
             <span className="text-warn">
-              {warn} warning{warn === "1" ? "" : "s"} were recorded for this import.{" "}
+              {warn} warning{warn === "1" ? "" : "s"} recorded
+              {treeRoleAtLeast(role, "admin") ? (
+                <>
+                  {" "}
+                  (
+                  <Link href={importsUrl(treeId, source)} className="underline">
+                    view warnings
+                  </Link>
+                  )
+                </>
+              ) : null}
+              .{" "}
             </span>
           )}
           {treeRoleAtLeast(role, "editor") && (

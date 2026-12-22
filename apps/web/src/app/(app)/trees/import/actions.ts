@@ -73,10 +73,10 @@ export async function importGedcomAction(formData: FormData): Promise<void> {
     imported: "1",
     people: String(result.peopleCount),
     rels: String(result.relationshipCount),
+    source: result.sourceId,
   });
-  // Only the count rides in the URL; the messages themselves are persisted on
-  // the import's source record. Previously they were collected and never shown
-  // at all, so a partly-malformed file imported looking completely clean.
+  // Only the count rides in the URL; the messages themselves live on the
+  // import's source record under Settings → Imports.
   if (result.warnings.length > 0) params.set("warn", String(result.warnings.length));
   redirect(`/trees/${result.treeId}?${params}`);
 }

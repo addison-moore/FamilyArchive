@@ -24,6 +24,7 @@ import {
   textButtonClass,
 } from "@/components/form";
 import { MediaThumb } from "@/components/media-thumb";
+import { MergeWithControl } from "@/components/merge-with-control";
 import { PersonPicker } from "@/components/person-picker";
 import { SuggestForm } from "@/components/suggest-form";
 import { PersonAvatar } from "@/components/person-summary";
@@ -38,6 +39,7 @@ import {
   personLifespan,
   type RelatedPerson,
 } from "@/lib/people";
+import { getPersonProvenance, importsUrl, type PersonSourceRef } from "@/lib/sources";
 
 import { addRelationshipAction, removeRelationshipAction } from "../actions";
 
@@ -167,7 +169,8 @@ export default async function PersonProfilePage({
     : [];
 
   const canEdit = treeRoleAtLeast(role, "editor");
-  const [graph, names, birthPlace, deathPlace, peopleCount, taggedMedia, photoUrl] =
+  const isAdmin = treeRoleAtLeast(role, "admin");
+  const [graph, names, birthPlace, deathPlace, peopleCount, taggedMedia, photoUrl, provenance] =
     await Promise.all([
       getRelationshipGraph(treeId, personId),
       getPersonNames(personId),
@@ -176,6 +179,7 @@ export default async function PersonProfilePage({
       canEdit ? countPeople(treeId) : 0,
       listMediaForPerson(treeId, personId),
       profilePhotoUrl(treeId, person.profileMediaId),
+      getPersonProvenance(treeId, person),
     ]);
   const personThumbs = await thumbUrls(
     treeId,
@@ -211,6 +215,23 @@ export default async function PersonProfilePage({
           : GENDER_LABELS[person.gender],
     });
   }
+
+  const renderSourceRef = (source: PersonSourceRef) => {
+    const date = source.createdAt.toLocaleDateString("en-US", { dateStyle: "medium" });
+    return (
+      <>
+        {isAdmin ? (
+          <Link href={importsUrl(treeId, source.id)} className="text-accent-600 hover:underline">
+            {source.fileName}
+          </Link>
+        ) : (
+          <span className="font-medium text-archive-800">{source.fileName}</span>
+        )}{" "}
+        ({date})
+      </>
+    );
+  };
+  const hasProvenance = provenance.primary !== null || provenance.merged.length > 0;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -251,42 +272,66 @@ export default async function PersonProfilePage({
         </Alert>
       )}
 
-      <Card>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-          <PersonAvatar name={person.fullName} size="lg" photoUrl={photoUrl} />
-          <div className="min-w-48 flex-1">
-            <h1 className="text-2xl font-semibold [overflow-wrap:anywhere]">{person.fullName}</h1>
-            {names.length > 0 && (
-              <p className="text-sm text-archive-700">
-                {names
-                  .map((n) => `${n.name}${n.kind ? ` (${n.kind.replace(/_/g, " ")})` : ""}`)
-                  .join(" · ")}
-              </p>
-            )}
-            {personLifespan(person) && (
-              <p className="text-sm text-archive-700">{personLifespan(person)}</p>
+      <div className="relative">
+        <Card>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+            <PersonAvatar name={person.fullName} size="lg" photoUrl={photoUrl} />
+            <div className="min-w-48 flex-1">
+              <h1 className="text-2xl font-semibold [overflow-wrap:anywhere]">{person.fullName}</h1>
+              {names.length > 0 && (
+                <p className="text-sm text-archive-700">
+                  {names
+                    .map((n) => `${n.name}${n.kind ? ` (${n.kind.replace(/_/g, " ")})` : ""}`)
+                    .join(" · ")}
+                </p>
+              )}
+              {personLifespan(person) && (
+                <p className="text-sm text-archive-700">{personLifespan(person)}</p>
+              )}
+            </div>
+            {canEdit && (
+              <div className="flex flex-wrap items-center gap-2">
+                {peopleCount > 1 && (
+                  <MergeWithControl
+                    treeId={treeId}
+                    personId={personId}
+                    personName={person.fullName}
+                  />
+                )}
+                <Link
+                  href={`/trees/${treeId}/people/${personId}/edit`}
+                  className={`${buttonClass} no-underline`}
+                >
+                  Edit
+                </Link>
+              </div>
             )}
           </div>
-          {canEdit && (
-            <Link
-              href={`/trees/${treeId}/people/${personId}/edit`}
-              className={`${buttonClass} no-underline`}
-            >
-              Edit
-            </Link>
+          {facts.length > 0 && (
+            <dl className="mt-5 grid gap-2 text-sm sm:grid-cols-2">
+              {facts.map((fact) => (
+                <div key={fact.label}>
+                  <dt className="font-medium">{fact.label}</dt>
+                  <dd className="text-archive-700">{fact.value}</dd>
+                </div>
+              ))}
+            </dl>
           )}
-        </div>
-        {facts.length > 0 && (
-          <dl className="mt-5 grid gap-2 text-sm sm:grid-cols-2">
-            {facts.map((fact) => (
-              <div key={fact.label}>
-                <dt className="font-medium">{fact.label}</dt>
-                <dd className="text-archive-700">{fact.value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </Card>
+          {hasProvenance && (
+            <p className="mt-4 border-t border-archive-100 pt-3 text-xs text-archive-700">
+              {provenance.primary && <>Imported from {renderSourceRef(provenance.primary)}</>}
+              {provenance.primary && provenance.merged.length > 0 && " · Also merged from "}
+              {!provenance.primary && provenance.merged.length > 0 && "Merged from "}
+              {provenance.merged.map((source, index) => (
+                <span key={source.id}>
+                  {index > 0 && ", "}
+                  {renderSourceRef(source)}
+                </span>
+              ))}
+            </p>
+          )}
+        </Card>
+      </div>
 
       <Card>
         <h2 className="mb-3 text-lg font-semibold">Media</h2>

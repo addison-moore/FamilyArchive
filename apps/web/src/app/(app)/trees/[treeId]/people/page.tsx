@@ -107,6 +107,12 @@ export default async function PeoplePage({
                   Add person
                 </Link>
                 <Link
+                  href={`/trees/${treeId}/duplicates`}
+                  className={`${subtleButtonClass} no-underline`}
+                >
+                  Duplicates
+                </Link>
+                <Link
                   href={trashUrl(treeId, "people")}
                   className={`${subtleButtonClass} no-underline`}
                 >

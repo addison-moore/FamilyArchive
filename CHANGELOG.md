@@ -16,10 +16,10 @@ history and media archive.
   removed by admins, which frees their storage
 - Interactive React Flow family tree with per-user starting person and view
   modes
-- GEDCOM import/export with raw-record preservation; import into an existing
-  archive records provenance sources
-- Shared archive graph: manual person merge with side-by-side compare;
-  per-user "my branch" browsing views
+- GEDCOM import/export with raw-record preservation; Settings → Imports
+  history and warning viewer, plus import provenance on person profiles
+- Shared archive graph: People → Duplicates review, profile "Merge with…"
+  picker, and side-by-side manual person merge; per-user "my branch" views
 - Google-Photos-style media library: streaming uploads, local or S3-compatible
   storage, exact-duplicate detection, immutable originals
 - Background processing (BullMQ + Valkey): image/video/PDF thumbnails and

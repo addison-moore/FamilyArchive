@@ -209,9 +209,14 @@ export async function mergePeople(
       );
 
     // 5. Provenance on the survivor; soft-delete the other with a pointer.
+    //    Carry forward any merges already recorded on `other` so chained
+    //    A→B→C merges never lose earlier import provenance.
     const survivorMeta = { ...(survivor.metadata as Record<string, unknown>) };
     const merges = Array.isArray(survivorMeta.merges) ? [...survivorMeta.merges] : [];
     const otherMeta = other.metadata as Record<string, unknown>;
+    if (Array.isArray(otherMeta.merges)) {
+      merges.push(...otherMeta.merges);
+    }
     merges.push({
       mergedPersonId: otherId,
       mergedPersonName: other.fullName,

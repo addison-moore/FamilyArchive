@@ -35,7 +35,10 @@ export function Dropdown({
       details.open = false;
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && details.open) details.open = false;
+      // Let an inner control (such as PersonPicker) handle Escape first: its
+      // first press closes the listbox, its second clears the text, and only
+      // an unhandled Escape closes the enclosing dropdown.
+      if (event.key === "Escape" && !event.defaultPrevented && details.open) details.open = false;
     };
 
     document.addEventListener("pointerdown", onPointerDown);

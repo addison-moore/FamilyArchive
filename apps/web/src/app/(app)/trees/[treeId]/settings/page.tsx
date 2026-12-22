@@ -20,6 +20,7 @@ import { Alert, Badge, PageHeader } from "@/components/ui";
 import { ExportStatusPoller } from "@/components/export-status-poller";
 import { latestExport } from "@/lib/export";
 import { QUOTA_FULL_ADMIN_MESSAGE, quotaState } from "@/lib/quota";
+import { importsUrl, sourcesSummary } from "@/lib/sources";
 import { trashSummary, trashUrl } from "@/lib/trash";
 
 import {
@@ -52,10 +53,11 @@ export default async function TreeSettingsPage({
   const { error, invite: createdToken, emailed, smtp } = await searchParams;
 
   const db = getDb();
-  const [exportRow, storage, trash] = await Promise.all([
+  const [exportRow, storage, trash, imports] = await Promise.all([
     latestExport(treeId),
     quotaState(),
     trashSummary(treeId),
+    sourcesSummary(treeId),
   ]);
   const [treeRows, members, activeInvites] = await Promise.all([
     db.select().from(trees).where(eq(trees.id, treeId)).limit(1),
@@ -292,6 +294,30 @@ export default async function TreeSettingsPage({
         >
           View audit log
         </Link>
+      </Card>
+
+      <Card>
+        <h2 className="mb-1 text-lg font-semibold">Imports</h2>
+        <p className="mb-4 text-sm text-archive-700">
+          {imports.count === 0
+            ? "No GEDCOM files have been imported into this archive yet."
+            : `${imports.count} GEDCOM ${imports.count === 1 ? "import" : "imports"} recorded${
+                imports.warningCount > 0
+                  ? `, with ${imports.warningCount} ${imports.warningCount === 1 ? "warning" : "warnings"} across ${imports.withWarnings} ${imports.withWarnings === 1 ? "file" : "files"}.`
+                  : "."
+              }`}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href={importsUrl(treeId)} className={`${subtleButtonClass} no-underline`}>
+            View imports
+          </Link>
+          <Link
+            href={`/trees/import?target=${treeId}`}
+            className={`${subtleButtonClass} no-underline`}
+          >
+            Import GEDCOM
+          </Link>
+        </div>
       </Card>
 
       <Card>
