@@ -11,7 +11,7 @@ import { importGedcomAction } from "./actions";
 export default async function ImportGedcomPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; target?: string }>;
 }) {
   const user = await getSessionUser();
   if (!user) redirect("/login");
@@ -22,7 +22,11 @@ export default async function ImportGedcomPage({
   // Importing into an archive requires admin on it.
   const adminArchives = accessible.filter((tree) => tree.role === "admin");
   if (!mayCreate && adminArchives.length === 0) redirect("/trees");
-  const { error } = await searchParams;
+  const { error, target } = await searchParams;
+  const defaultTarget =
+    target && adminArchives.some((tree) => tree.id === target)
+      ? target
+      : (adminArchives[0]?.id ?? "new");
 
   return (
     <>
@@ -40,11 +44,7 @@ export default async function ImportGedcomPage({
                 <input name="file" type="file" accept=".ged" required className={inputClass} />
               </Field>
               <Field label="Import into">
-                <select
-                  name="target"
-                  className={inputClass}
-                  defaultValue={adminArchives[0]?.id ?? "new"}
-                >
+                <select name="target" className={inputClass} defaultValue={defaultTarget}>
                   {adminArchives.map((tree) => (
                     <option key={tree.id} value={tree.id}>
                       {tree.name} (existing archive)

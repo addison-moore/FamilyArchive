@@ -37,9 +37,16 @@ header on the source record), so nothing is lost even though it isn't displayed.
 
 Media files referenced by the GEDCOM are not imported (v1).
 
-After import, review **possible duplicates** (linked from the success banner):
-people with the same name and compatible birth years. FamilyArchive v1 warns but
-does not merge.
+After import, admins can inspect the import history — file, date, importer,
+counts, and any recorded warnings — under **Archive settings → Imports** (also
+linked directly from the post-import warning banner). Each imported person's
+profile shows which file they came from.
+
+To reconcile overlapping imports, review **People → Duplicates** (also linked
+from the post-import banner): people with the same name and compatible birth
+years. To merge two records whose names differ (for example, a nickname vs a
+full name), open either person's profile and choose **Merge with…**.
+FamilyArchive v1 warns but never merges automatically.
 
 Large imports (hundreds or thousands of people, common with Ancestry.com
 exports) stay readable on the tree canvas: trees over ~60 people open showing

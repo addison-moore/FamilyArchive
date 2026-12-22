@@ -1,4 +1,4 @@
-import { AuthorizationError, requireTreeRole } from "@familyarchive/auth";
+import { AuthorizationError, requireMemberRole } from "@familyarchive/auth";
 import { getDb, mediaFaces, mediaPeople, personNames, relationships } from "@familyarchive/db";
 import { formatDateParts, GENDER_LABELS } from "@familyarchive/shared";
 import { count, eq, or } from "drizzle-orm";
@@ -9,6 +9,7 @@ import { buttonClass, Card, Field, FormError, inputClass } from "@/components/fo
 import { PersonAvatar } from "@/components/person-summary";
 import { Badge, PageHeader } from "@/components/ui";
 import { getPerson, getPlaceName, personLifespan, type PersonRow } from "@/lib/people";
+import { getPersonProvenance, type PersonProvenance } from "@/lib/sources";
 
 import { mergePeopleAction } from "./actions";
 
@@ -30,6 +31,19 @@ function deathText(person: PersonRow, place: string | null): string {
     approx: person.deathApprox,
   });
   return [date, place].filter(Boolean).join(" · ") || "—";
+}
+
+function sourceSummary(provenance: PersonProvenance): string {
+  if (provenance.primary) {
+    return provenance.merged.length > 0
+      ? `Imported from ${provenance.primary.fileName} (+${provenance.merged.length} merged)`
+      : `Imported from ${provenance.primary.fileName}`;
+  }
+  if (provenance.merged.length > 0) {
+    const names = provenance.merged.map((s) => s.fileName).join(", ");
+    return `Merged from ${names}`;
+  }
+  return "Added manually";
 }
 
 /** Label, then the two records: three columns, or stacked on a phone. */
@@ -108,7 +122,7 @@ export default async function MergePage({
 }) {
   const { treeId, personId, otherId } = await params;
   try {
-    await requireTreeRole(treeId, "editor");
+    await requireMemberRole(treeId, "editor");
   } catch (error) {
     if (error instanceof AuthorizationError) notFound();
     throw error;
@@ -131,6 +145,8 @@ export default async function MergePage({
     mediaTagCount,
     faceCount,
     nameCount,
+    survivorProvenance,
+    otherProvenance,
   ] = await Promise.all([
     getPlaceName(survivor.birthPlaceId),
     getPlaceName(survivor.deathPlaceId),
@@ -143,6 +159,8 @@ export default async function MergePage({
     db.select({ value: count() }).from(mediaPeople).where(eq(mediaPeople.personId, otherId)),
     db.select({ value: count() }).from(mediaFaces).where(eq(mediaFaces.personId, otherId)),
     db.select({ value: count() }).from(personNames).where(eq(personNames.personId, otherId)),
+    getPersonProvenance(treeId, survivor),
+    getPersonProvenance(treeId, other),
   ]);
 
   const prefer = (s: string | null, o: string | null): "survivor" | "other" =>
@@ -176,7 +194,10 @@ export default async function MergePage({
         <Card>
           <div className={`${COMPARE_GRID} pb-3`}>
             <div className="hidden sm:block" />
-            {[survivor, other].map((person, index) => (
+            {[
+              { person: survivor, provenance: survivorProvenance },
+              { person: other, provenance: otherProvenance },
+            ].map(({ person, provenance }, index) => (
               <div key={person.id} className="flex min-w-0 items-center gap-2.5">
                 <PersonAvatar name={person.fullName} />
                 <div className="min-w-0">
@@ -184,6 +205,9 @@ export default async function MergePage({
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-archive-700">
                     <Badge>{index === 0 ? "survives" : "merged away"}</Badge>
                     {personLifespan(person) ?? "no dates"}
+                  </div>
+                  <div className="mt-0.5 truncate text-xs text-archive-700">
+                    {sourceSummary(provenance)}
                   </div>
                 </div>
               </div>

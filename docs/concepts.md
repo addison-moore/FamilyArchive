@@ -15,19 +15,24 @@ you browse it.
 ## Sources — where imports came from
 
 Every GEDCOM import is recorded as a **source**: who imported which file, when,
-and what it contained. Imported people and relationships keep a reference to
-their source, and the original GEDCOM records are preserved verbatim in
-metadata. Sources are provenance, not separate archives — the imported people
-join the archive's shared graph.
+what it contained, and any warnings recorded during the import. Imported people
+and relationships keep a reference to their source, and the original GEDCOM
+records are preserved verbatim in metadata. Admins can review past imports and
+their warnings under **Settings → Imports**, and each imported person's profile
+shows which file they came from (including imports absorbed through merges).
+Sources are provenance, not separate archives — the imported people join the
+archive's shared graph.
 
 ## Duplicates and merging
 
 When relatives import overlapping research, the same ancestor can arrive twice.
-FamilyArchive flags likely duplicates (same name, compatible birth years) and
-offers a side-by-side **Compare & merge**: you choose which values to keep per
-field; relationships, media tags, face tags, and alternate names are
-consolidated automatically; both records' provenance is preserved. Merging is
-always explicit and human-driven.
+FamilyArchive flags likely duplicates (same name, compatible birth years) under
+**People → Duplicates** and offers a side-by-side **Compare & merge**: you
+choose which values to keep per field; relationships, media tags, face tags,
+and alternate names are consolidated automatically; both records' provenance is
+preserved. To merge two records with different spellings that aren't flagged
+automatically, open either person's profile and choose **Merge with…**. Merging
+is always explicit and human-driven.
 
 ## Branches — decluttered browsing
 
