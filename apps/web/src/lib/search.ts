@@ -1,11 +1,32 @@
 import { collections, getDb, mediaItems, people, personNames, places } from "@familyarchive/db";
-import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { pageCount, resolvePageNumber } from "@familyarchive/shared";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 
 import type { CollectionRow } from "@/lib/collections";
 import { branchMediaCondition, type MediaRow } from "@/lib/media";
 import { likePattern, type PersonRow } from "@/lib/people";
 
-const RESULT_LIMIT = 50;
+export const SEARCH_PAGE_SIZE = 50;
+
+export const SEARCH_GROUPS = ["people", "media", "collections", "places"] as const;
+export type SearchGroup = (typeof SEARCH_GROUPS)[number];
+
+export function parseSearchGroup(value: string | undefined): SearchGroup | undefined {
+  if (!value) return undefined;
+  return (SEARCH_GROUPS as readonly string[]).includes(value) ? (value as SearchGroup) : undefined;
+}
 
 interface SearchFilters {
   mediaType?: string;
@@ -15,16 +36,70 @@ interface SearchFilters {
   year?: number;
 }
 
+export interface SearchOptions {
+  group?: SearchGroup;
+  page?: number;
+}
+
 export interface PlaceResult {
   id: string;
   displayName: string;
 }
 
+export interface SearchGroupResult<T> {
+  items: T[];
+  total: number;
+  hasMore: boolean;
+}
+
 export interface SearchResults {
-  people: PersonRow[];
-  media: MediaRow[];
-  collections: CollectionRow[];
-  places: PlaceResult[];
+  people: SearchGroupResult<PersonRow>;
+  media: SearchGroupResult<MediaRow>;
+  collections: SearchGroupResult<CollectionRow>;
+  places: SearchGroupResult<PlaceResult>;
+  activeGroup?: SearchGroup;
+  page: number;
+  pageSize: number;
+}
+
+function emptyGroup<T>(): SearchGroupResult<T> {
+  return { items: [], total: 0, hasMore: false };
+}
+
+async function runOverviewGroup<T>(
+  skip: boolean,
+  fetchRows: (limit: number) => Promise<T[]>,
+  countRows: () => Promise<number>,
+): Promise<SearchGroupResult<T>> {
+  if (skip) return emptyGroup();
+  const rows = await fetchRows(SEARCH_PAGE_SIZE + 1);
+  if (rows.length <= SEARCH_PAGE_SIZE) {
+    return { items: rows, total: rows.length, hasMore: false };
+  }
+  const total = await countRows();
+  return {
+    items: rows.slice(0, SEARCH_PAGE_SIZE),
+    total,
+    hasMore: total > SEARCH_PAGE_SIZE,
+  };
+}
+
+async function runPagedGroup<T>(
+  skip: boolean,
+  requestedPage: number,
+  fetchPage: (limit: number, offset: number) => Promise<T[]>,
+  countRows: () => Promise<number>,
+): Promise<{ result: SearchGroupResult<T>; page: number }> {
+  if (skip) return { result: emptyGroup(), page: 1 };
+  const total = await countRows();
+  const totalPages = pageCount(total, SEARCH_PAGE_SIZE);
+  const page = resolvePageNumber(requestedPage, totalPages);
+  if (total === 0) return { result: emptyGroup(), page: 1 };
+  const items = await fetchPage(SEARCH_PAGE_SIZE, (page - 1) * SEARCH_PAGE_SIZE);
+  return {
+    result: { items, total, hasMore: page < totalPages },
+    page,
+  };
 }
 
 /**
@@ -53,12 +128,18 @@ export function collectionYearCondition(year: number): SQL {
  * ILIKE for proper nouns (names, titles, places, tags) where stemming misses.
  * Results grouped by type; optional branch scoping is applied
  * by the caller for people/media via `branchIds`.
+ *
+ * In overview mode (`options.group` omitted), fetches up to `SEARCH_PAGE_SIZE`
+ * per group and reports the exact `total` whenever a group exceeds the cap.
+ * In single-group mode (`options.group` set), queries only that group with
+ * full offset pagination.
  */
 export async function searchArchive(
   treeId: string,
   q: string,
   filters: SearchFilters,
   branchIds: Set<string> | null,
+  options: SearchOptions = {},
 ): Promise<SearchResults> {
   const db = getDb();
   const pattern = likePattern(q);
@@ -72,8 +153,8 @@ export async function searchArchive(
     or(
       sql`${people.fullName} ILIKE ${pattern}`,
       sql`${peopleTextVector} @@ ${tsQuery}`,
-      sql`exists (select 1 from ${personNames} pn where pn.person_id = ${people.id} and pn.name ILIKE ${pattern})`,
-      sql`exists (select 1 from ${places} pl where (pl.id = ${people.birthPlaceId} or pl.id = ${people.deathPlaceId}) and pl.display_name ILIKE ${pattern})`,
+      sql`exists (select 1 from ${personNames} pn where pn.person_id = "people"."id" and pn.name ILIKE ${pattern})`,
+      sql`exists (select 1 from ${places} pl where (pl.id = "people"."birth_place_id" or pl.id = "people"."death_place_id") and pl.display_name ILIKE ${pattern})`,
     )!,
   ];
   if (filters.personId) peopleConditions.push(eq(people.id, filters.personId));
@@ -88,14 +169,19 @@ export async function searchArchive(
       or(eq(people.birthYear, filters.year), eq(people.deathYear, filters.year))!,
     );
   }
-  const peopleResults = filters.mediaType
-    ? []
-    : await db
-        .select()
-        .from(people)
-        .where(and(...peopleConditions))
-        .orderBy(people.fullName)
-        .limit(RESULT_LIMIT);
+  const peopleWhere = and(...peopleConditions);
+  const fetchPeople = (limit: number, offset = 0) =>
+    db
+      .select()
+      .from(people)
+      .where(peopleWhere)
+      .orderBy(asc(people.fullName), asc(people.id))
+      .limit(limit)
+      .offset(offset);
+  const countPeople = async () => {
+    const [row] = await db.select({ total: count() }).from(people).where(peopleWhere);
+    return Number(row?.total ?? 0);
+  };
 
   // --- Media (titles, captions, tags, people tags, OCR, transcription) ---
   const mediaTextVector = sql`to_tsvector('english', coalesce(${mediaItems.title}, '') || ' ' || coalesce(${mediaItems.description}, ''))`;
@@ -110,10 +196,10 @@ export async function searchArchive(
       sql`${mediaTextVector} @@ ${tsQuery}`,
       sql`${ocrVector} @@ ${tsQuery}`,
       sql`${transcriptionVector} @@ ${tsQuery}`,
-      sql`exists (select 1 from media_tags mt join tags t on t.id = mt.tag_id where mt.media_id = ${mediaItems.id} and t.name ILIKE ${pattern})`,
-      sql`exists (select 1 from media_people mp join people p on p.id = mp.person_id where mp.media_id = ${mediaItems.id} and p.full_name ILIKE ${pattern} and p.deleted_at is null)`,
-      sql`exists (select 1 from media_faces mf join people p on p.id = mf.person_id where mf.media_id = ${mediaItems.id} and p.full_name ILIKE ${pattern} and p.deleted_at is null)`,
-      sql`exists (select 1 from ${places} pl where pl.id = ${mediaItems.placeId} and pl.display_name ILIKE ${pattern})`,
+      sql`exists (select 1 from media_tags mt join tags t on t.id = mt.tag_id where mt.media_id = "media_items"."id" and t.name ILIKE ${pattern})`,
+      sql`exists (select 1 from media_people mp join people p on p.id = mp.person_id where mp.media_id = "media_items"."id" and p.full_name ILIKE ${pattern} and p.deleted_at is null)`,
+      sql`exists (select 1 from media_faces mf join people p on p.id = mf.person_id where mf.media_id = "media_items"."id" and p.full_name ILIKE ${pattern} and p.deleted_at is null)`,
+      sql`exists (select 1 from ${places} pl where pl.id = "media_items"."place_id" and pl.display_name ILIKE ${pattern})`,
     )!,
   ];
   if (filters.mediaType) {
@@ -123,23 +209,30 @@ export async function searchArchive(
   if (filters.year !== undefined) mediaConditions.push(eq(mediaItems.dateYear, filters.year));
   if (filters.tagId) {
     mediaConditions.push(
-      sql`exists (select 1 from media_tags mt where mt.media_id = ${mediaItems.id} and mt.tag_id = ${filters.tagId})`,
+      sql`exists (select 1 from media_tags mt where mt.media_id = "media_items"."id" and mt.tag_id = ${filters.tagId})`,
     );
   }
   if (filters.personId) {
     mediaConditions.push(
-      sql`(exists (select 1 from media_people mp where mp.media_id = ${mediaItems.id} and mp.person_id = ${filters.personId})
-        or exists (select 1 from media_faces mf where mf.media_id = ${mediaItems.id} and mf.person_id = ${filters.personId}))`,
+      sql`(exists (select 1 from media_people mp where mp.media_id = "media_items"."id" and mp.person_id = ${filters.personId})
+        or exists (select 1 from media_faces mf where mf.media_id = "media_items"."id" and mf.person_id = ${filters.personId}))`,
     );
   }
   // In the query, for the reason given on the people query above.
   if (branchIds) mediaConditions.push(branchMediaCondition(branchIds));
-  const mediaResults = await db
-    .select()
-    .from(mediaItems)
-    .where(and(...mediaConditions))
-    .orderBy(sql`${mediaItems.createdAt} desc`)
-    .limit(RESULT_LIMIT);
+  const mediaWhere = and(...mediaConditions);
+  const fetchMedia = (limit: number, offset = 0) =>
+    db
+      .select()
+      .from(mediaItems)
+      .where(mediaWhere)
+      .orderBy(desc(mediaItems.createdAt), desc(mediaItems.id))
+      .limit(limit)
+      .offset(offset);
+  const countMedia = async () => {
+    const [row] = await db.select({ total: count() }).from(mediaItems).where(mediaWhere);
+    return Number(row?.total ?? 0);
+  };
 
   // --- Collections (name/description; archive-wide in both scopes) ---
   const collectionConditions: SQL[] = [
@@ -152,29 +245,92 @@ export async function searchArchive(
   if (filters.year !== undefined) {
     collectionConditions.push(collectionYearCondition(filters.year));
   }
-  const collectionResults = filters.mediaType
-    ? []
-    : await db
-        .select()
-        .from(collections)
-        .where(and(...collectionConditions))
-        .orderBy(collections.name)
-        .limit(RESULT_LIMIT);
+  const collectionWhere = and(...collectionConditions);
+  const fetchCollections = (limit: number, offset = 0) =>
+    db
+      .select()
+      .from(collections)
+      .where(collectionWhere)
+      .orderBy(asc(collections.name), asc(collections.id))
+      .limit(limit)
+      .offset(offset);
+  const countCollections = async () => {
+    const [row] = await db.select({ total: count() }).from(collections).where(collectionWhere);
+    return Number(row?.total ?? 0);
+  };
 
   // --- Places (display name) ---
-  const placeResults = filters.mediaType
-    ? []
-    : await db
-        .select({ id: places.id, displayName: places.displayName })
-        .from(places)
-        .where(and(eq(places.treeId, treeId), sql`${places.displayName} ILIKE ${pattern}`))
-        .orderBy(places.displayName)
-        .limit(RESULT_LIMIT);
+  const placeWhere = and(eq(places.treeId, treeId), sql`${places.displayName} ILIKE ${pattern}`);
+  const fetchPlaces = (limit: number, offset = 0) =>
+    db
+      .select({ id: places.id, displayName: places.displayName })
+      .from(places)
+      .where(placeWhere)
+      .orderBy(asc(places.displayName), asc(places.id))
+      .limit(limit)
+      .offset(offset);
+  const countPlaces = async () => {
+    const [row] = await db.select({ total: count() }).from(places).where(placeWhere);
+    return Number(row?.total ?? 0);
+  };
+
+  const skipNonMedia = Boolean(filters.mediaType);
+
+  if (options.group) {
+    const requestedPage = options.page ?? 1;
+    const base: SearchResults = {
+      people: emptyGroup(),
+      media: emptyGroup(),
+      collections: emptyGroup(),
+      places: emptyGroup(),
+      activeGroup: options.group,
+      page: 1,
+      pageSize: SEARCH_PAGE_SIZE,
+    };
+    if (options.group === "people") {
+      const { result, page } = await runPagedGroup(
+        skipNonMedia,
+        requestedPage,
+        fetchPeople,
+        countPeople,
+      );
+      return { ...base, people: result, page };
+    }
+    if (options.group === "media") {
+      const { result, page } = await runPagedGroup(false, requestedPage, fetchMedia, countMedia);
+      return { ...base, media: result, page };
+    }
+    if (options.group === "collections") {
+      const { result, page } = await runPagedGroup(
+        skipNonMedia,
+        requestedPage,
+        fetchCollections,
+        countCollections,
+      );
+      return { ...base, collections: result, page };
+    }
+    const { result, page } = await runPagedGroup(
+      skipNonMedia,
+      requestedPage,
+      fetchPlaces,
+      countPlaces,
+    );
+    return { ...base, places: result, page };
+  }
+
+  const [peopleResult, mediaResult, collectionsResult, placesResult] = await Promise.all([
+    runOverviewGroup(skipNonMedia, (limit) => fetchPeople(limit), countPeople),
+    runOverviewGroup(false, (limit) => fetchMedia(limit), countMedia),
+    runOverviewGroup(skipNonMedia, (limit) => fetchCollections(limit), countCollections),
+    runOverviewGroup(skipNonMedia, (limit) => fetchPlaces(limit), countPlaces),
+  ]);
 
   return {
-    people: peopleResults,
-    media: mediaResults,
-    collections: collectionResults,
-    places: placeResults,
+    people: peopleResult,
+    media: mediaResult,
+    collections: collectionsResult,
+    places: placesResult,
+    page: 1,
+    pageSize: SEARCH_PAGE_SIZE,
   };
 }

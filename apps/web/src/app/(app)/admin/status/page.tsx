@@ -6,6 +6,7 @@ import { notFound, redirect } from "next/navigation";
 import { AppHeader, PageBody } from "@/components/app-header";
 import { Card, FormError, subtleButtonClass } from "@/components/form";
 import { Alert, Badge, PageHeader } from "@/components/ui";
+import { formerActorLabel, listInstanceAuditEntries } from "@/lib/audit";
 import { getSystemStatus } from "@/lib/system-status";
 
 import { retryFailedQueueJobsAction, retrySingleJobAction } from "./actions";
@@ -26,7 +27,10 @@ export default async function SystemStatusPage({
   if (user.role !== "owner") notFound();
 
   const { retried, queue: retriedQueue, error } = await searchParams;
-  const status = await getSystemStatus();
+  const [status, instanceEvents] = await Promise.all([
+    getSystemStatus(),
+    listInstanceAuditEntries(20).catch(() => []),
+  ]);
   const retriedCount = retried !== undefined ? Number(retried) : null;
 
   return (
@@ -327,6 +331,53 @@ export default async function SystemStatusPage({
               </dl>
             </Card>
           </section>
+
+          {instanceEvents.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-lg font-semibold">Recent instance events</h2>
+              <div className="rounded-xl border border-archive-100 bg-surface shadow-sm">
+                <table className="block w-full text-sm sm:table">
+                  <thead className="hidden sm:table-header-group">
+                    <tr className="border-b border-archive-100 text-left text-xs text-archive-700">
+                      <th className="px-4 py-2.5 font-medium">When</th>
+                      <th className="px-4 py-2.5 font-medium">Who</th>
+                      <th className="px-4 py-2.5 font-medium">Action</th>
+                      <th className="px-4 py-2.5 font-medium">Summary</th>
+                    </tr>
+                  </thead>
+                  <tbody className="block divide-y divide-archive-100 sm:table-row-group">
+                    {instanceEvents.map((entry) => (
+                      <tr
+                        key={entry.log.id}
+                        className="block space-y-1 px-4 py-3 sm:table-row sm:p-0"
+                      >
+                        <td className="block text-archive-700 sm:table-cell sm:px-4 sm:py-2.5 sm:whitespace-nowrap">
+                          {entry.log.createdAt.toLocaleString("en-US", {
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                          })}
+                        </td>
+                        <td className="block sm:table-cell sm:px-4 sm:py-2.5 sm:whitespace-nowrap">
+                          {entry.actorName ??
+                            entry.actorEmail ??
+                            formerActorLabel(entry.log.metadata) ??
+                            "system"}
+                        </td>
+                        <td className="block sm:table-cell sm:px-4 sm:py-2.5 sm:whitespace-nowrap">
+                          <code className="rounded bg-archive-100 px-1.5 py-0.5 text-xs">
+                            {entry.log.action}
+                          </code>
+                        </td>
+                        <td className="block sm:table-cell sm:px-4 sm:py-2.5">
+                          {entry.log.summary}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
         </div>
       </PageBody>
     </>

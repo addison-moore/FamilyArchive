@@ -1,5 +1,5 @@
 import type { TreeRole } from "@familyarchive/shared";
-import { boolean, jsonb, pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
+import { boolean, integer, jsonb, pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
 
 import { users } from "./auth";
 
@@ -52,10 +52,14 @@ export const invites = pgTable("invites", {
     .references(() => trees.id, { onDelete: "cascade" }),
   /** Role granted on acceptance; invites are tree- and role-scoped. */
   role: text("role").$type<TreeRole>().notNull(),
-  /** URL token. Multi-use until expiry or revocation; one-time links may come later. */
+  /** URL token. Multi-use until expiry/revocation unless `maxUses` caps acceptances. */
   token: text("token").notNull().unique(),
   /** Address the invite was emailed to, if email delivery was used. */
   email: text("email"),
+  /** Optional acceptance cap (e.g. 1 for a single-use link); null = unlimited until expiry. */
+  maxUses: integer("max_uses"),
+  /** Number of members who have accepted this invite. */
+  usedCount: integer("used_count").notNull().default(0),
   createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
   expiresAt: timestamp("expires_at", { mode: "date" }).notNull(),
   revokedAt: timestamp("revoked_at", { mode: "date" }),

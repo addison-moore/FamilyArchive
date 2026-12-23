@@ -24,8 +24,8 @@ export default async function InvitePage({
       <Card>
         <h1 className="mb-2 text-xl font-semibold">Invite not valid</h1>
         <p className="text-sm leading-relaxed text-archive-700">
-          This invite link is invalid, expired, or has been revoked. Ask the person who invited you
-          to send a new one.
+          This invite link is invalid, expired, already used, or has been revoked. Ask the person
+          who invited you to send a new one.
         </p>
       </Card>
     );

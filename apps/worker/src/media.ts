@@ -38,7 +38,7 @@ import type pino from "pino";
 
 import { EXEC_LIMITS } from "./exec-limits";
 import { extractImageExif, parseExifBuffer, type ExifMetadata } from "./exif";
-import { readableImagePath } from "./image-input";
+import { isHeifMime, readableImagePath } from "./image-input";
 import { storageDriverFor } from "./storage";
 
 const execFileAsync = promisify(execFile);
@@ -52,9 +52,14 @@ interface DerivativeOutput {
   height?: number;
 }
 
-async function makeThumb(sourcePath: string, outPath: string): Promise<DerivativeOutput> {
-  const result = await sharp(sourcePath, { failOn: "error" })
-    .rotate() // respect EXIF orientation
+async function makeThumb(
+  sourcePath: string,
+  outPath: string,
+  autoRotate = true,
+): Promise<DerivativeOutput> {
+  let image = sharp(sourcePath, { failOn: "error" });
+  if (autoRotate) image = image.rotate(); // respect EXIF orientation (skip for already-oriented HEIF)
+  const result = await image
     .resize(THUMB_SIZE, THUMB_SIZE, { fit: "inside", withoutEnlargement: true })
     .webp({ quality: 80 })
     .toFile(outPath);
@@ -68,9 +73,14 @@ async function makeThumb(sourcePath: string, outPath: string): Promise<Derivativ
   };
 }
 
-async function makePreview(sourcePath: string, outPath: string): Promise<DerivativeOutput> {
-  const result = await sharp(sourcePath, { failOn: "error" })
-    .rotate() // match face-detection orientation so relative face boxes align
+async function makePreview(
+  sourcePath: string,
+  outPath: string,
+  autoRotate = true,
+): Promise<DerivativeOutput> {
+  let image = sharp(sourcePath, { failOn: "error" });
+  if (autoRotate) image = image.rotate(); // match face-detection orientation so relative face boxes align
+  const result = await image
     .resize(PREVIEW_SIZE, PREVIEW_SIZE, { fit: "inside", withoutEnlargement: true })
     .webp({ quality: 86 })
     .toFile(outPath);
@@ -90,17 +100,18 @@ async function processImage(
   workDir: string,
 ): Promise<{ outputs: DerivativeOutput[]; exif: ExifMetadata | null }> {
   const readable = await readableImagePath(sourcePath, mimeType, workDir);
+  const autoRotate = !isHeifMime(mimeType);
   const meta = await sharp(readable, { failOn: "error" }).metadata();
-  // Read EXIF from the already-opened metadata first; if HEIC conversion to PNG
+  // Read EXIF from the already-opened metadata first; if HEIC conversion
   // stripped EXIF, fall back to reading the original file header.
   const exif =
     (meta.exif && meta.exif.length > 0 ? parseExifBuffer(meta.exif) : null) ??
     (readable !== sourcePath ? await extractImageExif(sourcePath) : null);
   const outputs: DerivativeOutput[] = [
-    await makeThumb(readable, path.join(workDir, "thumb_512.webp")),
+    await makeThumb(readable, path.join(workDir, "thumb_512.webp"), autoRotate),
   ];
   if (needsImagePreview(mimeType, meta.width, meta.height)) {
-    outputs.push(await makePreview(readable, path.join(workDir, "preview_2048.webp")));
+    outputs.push(await makePreview(readable, path.join(workDir, "preview_2048.webp"), autoRotate));
   }
   return { outputs, exif };
 }

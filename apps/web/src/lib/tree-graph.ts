@@ -14,6 +14,74 @@ export function isTreeViewMode(value: unknown): value is TreeViewMode {
 /** Guard against pathological parent cycles; ~12 generations is beyond any real view. */
 const MAX_GENERATIONS = 12;
 
+/**
+ * True if adding `proposedParentId -> proposedChildId` would make a person
+ * their own ancestor (including a self-edge or reversing an existing chain).
+ * Pure so the graph check is unit-testable without a database.
+ */
+export function wouldCreateParentCycle(
+  parentEdges: readonly { fromPersonId: string; toPersonId: string }[],
+  proposedParentId: string,
+  proposedChildId: string,
+): boolean {
+  if (proposedParentId === proposedChildId) return true;
+  const parentsOf = new Map<string, string[]>();
+  for (const edge of parentEdges) {
+    const list = parentsOf.get(edge.toPersonId);
+    if (list) list.push(edge.fromPersonId);
+    else parentsOf.set(edge.toPersonId, [edge.fromPersonId]);
+  }
+  const visited = new Set<string>([proposedParentId]);
+  const queue = [proposedParentId];
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    for (const parentId of parentsOf.get(current) ?? []) {
+      if (parentId === proposedChildId) return true;
+      if (!visited.has(parentId)) {
+        visited.add(parentId);
+        queue.push(parentId);
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Check against the live archive whether making `proposedParentId` a parent of
+ * `proposedChildId` would form an ancestor loop. Only considers living people
+ * (trashed people are excluded from the tree).
+ */
+export async function createsParentCycle(
+  treeId: string,
+  proposedParentId: string,
+  proposedChildId: string,
+): Promise<boolean> {
+  if (proposedParentId === proposedChildId) return true;
+  const db = getDb();
+  const [livingPeople, allEdges] = await Promise.all([
+    db
+      .select({ id: people.id })
+      .from(people)
+      .where(and(eq(people.treeId, treeId), isNull(people.deletedAt))),
+    db
+      .select({
+        fromPersonId: relationships.fromPersonId,
+        toPersonId: relationships.toPersonId,
+        type: relationships.type,
+      })
+      .from(relationships)
+      .where(eq(relationships.treeId, treeId)),
+  ]);
+  const livingIds = new Set(livingPeople.map((p) => p.id));
+  const parentEdges = allEdges.filter(
+    (edge) =>
+      isParentRelationshipType(edge.type) &&
+      livingIds.has(edge.fromPersonId) &&
+      livingIds.has(edge.toPersonId),
+  );
+  return wouldCreateParentCycle(parentEdges, proposedParentId, proposedChildId);
+}
+
 export interface TreeGraph {
   /** Included people with their generation relative to the start (ancestors < 0). */
   people: { person: PersonOption & Pick<PersonRow, "verified">; generation: number }[];

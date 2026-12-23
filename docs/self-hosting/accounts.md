@@ -21,7 +21,8 @@ an account. Both are recorded in the audit log of each archive the person belong
 
 **System status** (also in the Owner account menu) shows live PostgreSQL and Valkey
 connectivity, active background worker connections, per-queue job counts, recent failed
-jobs with one-click retry, and storage usage.
+jobs with one-click retry, storage usage, and recent instance-level events (such as
+deleted archives).
 
 ### Removing an account
 
@@ -38,9 +39,10 @@ added to the family's archives.
 | Pending password reset link                          | Cancelled                                             |
 | Their email address                                  | Free to use again, as a new account with a new invite |
 
-Invite links can be used by anyone holding them, so a link someone else handed the
-person keeps working until it expires. Revoke it in that archive's settings if you need
-to keep them out.
+Reusable invite links can be used by anyone holding them, so a link someone else handed
+the person keeps working until it expires. Use a **single-use** invite link when sharing
+one-on-one, or revoke an active link in that archive's settings if you need to keep
+someone out.
 
 If the person is an archive's only admin, the confirmation names it. You can still
 manage that archive as Owner, and can make someone else its admin.

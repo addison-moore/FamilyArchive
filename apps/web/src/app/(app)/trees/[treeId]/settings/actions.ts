@@ -6,11 +6,12 @@ import {
   getDb,
   invites,
   mediaItems,
+  people,
   treeMemberships,
   trees,
 } from "@familyarchive/db";
 import { isTreeRole } from "@familyarchive/shared";
-import { and, eq, sql } from "drizzle-orm";
+import { and, count, eq, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -194,16 +195,20 @@ export async function createInviteAction(formData: FormData): Promise<void> {
 
   const token = generateInviteToken();
   const email = parsed.data.email || null;
+  const singleUse = formData.get("singleUse") === "on";
   const expiresAt = new Date(Date.now() + parsed.data.expiresInDays * 24 * 60 * 60 * 1000);
 
-  await getDb().insert(invites).values({
-    treeId,
-    role: parsed.data.role,
-    token,
-    email,
-    createdBy: user.id,
-    expiresAt,
-  });
+  await getDb()
+    .insert(invites)
+    .values({
+      treeId,
+      role: parsed.data.role,
+      token,
+      email,
+      maxUses: singleUse ? 1 : null,
+      createdBy: user.id,
+      expiresAt,
+    });
 
   let emailStatus = "";
   if (email) {
@@ -232,7 +237,7 @@ export async function createInviteAction(formData: FormData): Promise<void> {
             `${inviter} has invited you to join the family archive "${treeName}" as ${parsed.data.role}.`,
           ],
           cta: { label: "Join the archive", url: inviteUrl },
-          footerNote: `This invite expires on ${expiresAt.toDateString()}.`,
+          footerNote: `This ${singleUse ? "single-use " : ""}invite expires on ${expiresAt.toDateString()}.`,
         }),
       }).catch((error) => {
         console.error("invite: could not queue the email:", error);
@@ -248,7 +253,7 @@ export async function createInviteAction(formData: FormData): Promise<void> {
     actorId: user.id,
     action: "invite.created",
     targetType: "invite",
-    summary: `Created a ${parsed.data.role} invite${email ? ` for ${email}` : ""}`,
+    summary: `Created a ${singleUse ? "single-use " : ""}${parsed.data.role} invite${email ? ` for ${email}` : ""}`,
   });
   redirect(`${settingsPath(treeId)}?invite=${encodeURIComponent(token)}${emailStatus}#invites`);
 }
@@ -308,7 +313,7 @@ export async function setPublicModeAction(formData: FormData): Promise<void> {
 export async function deleteTreeAction(formData: FormData): Promise<void> {
   const treeId = String(formData.get("treeId") ?? "");
   const confirmName = String(formData.get("confirmName") ?? "");
-  await requireOwner();
+  const owner = await requireOwner();
 
   const treeRows = await getDb().select().from(trees).where(eq(trees.id, treeId)).limit(1);
   const tree = treeRows[0];
@@ -325,7 +330,7 @@ export async function deleteTreeAction(formData: FormData): Promise<void> {
   // holds the whole archive, and one whose archive had no media used to stay on
   // disk forever. Enqueue only after the delete succeeds — sweeping storage for
   // an archive that still exists is worse than leaving bytes behind.
-  const [mediaDrivers, exportDrivers] = await Promise.all([
+  const [mediaDrivers, exportDrivers, [peopleCountRow], [mediaCountRow]] = await Promise.all([
     getDb()
       .selectDistinct({ storageDriver: mediaItems.storageDriver })
       .from(mediaItems)
@@ -334,12 +339,34 @@ export async function deleteTreeAction(formData: FormData): Promise<void> {
       .selectDistinct({ storageDriver: archiveExports.storageDriver })
       .from(archiveExports)
       .where(eq(archiveExports.treeId, treeId)),
+    getDb()
+      .select({ total: count() })
+      .from(people)
+      .where(and(eq(people.treeId, treeId), isNull(people.deletedAt))),
+    getDb()
+      .select({ total: count() })
+      .from(mediaItems)
+      .where(and(eq(mediaItems.treeId, treeId), isNull(mediaItems.deletedAt))),
   ]);
   const drivers = new Set(
     [...mediaDrivers, ...exportDrivers].map((row) => (row.storageDriver === "s3" ? "s3" : "local")),
   );
 
   await getDb().delete(trees).where(eq(trees.id, treeId));
+
+  // Keep an instance-level record (treeId = null) so archive deletions survive
+  // the cascade and stay visible to the Owner on System status.
+  const peopleCount = Number(peopleCountRow?.total ?? 0);
+  const mediaCount = Number(mediaCountRow?.total ?? 0);
+  await recordAudit({
+    treeId: null,
+    actorId: owner.id,
+    action: "tree.deleted",
+    targetType: "tree",
+    targetId: treeId,
+    summary: `Deleted archive “${tree.name}” (${peopleCount} ${peopleCount === 1 ? "person" : "people"}, ${mediaCount} media)`,
+    metadata: { treeName: tree.name, peopleCount, mediaCount },
+  });
 
   for (const storageDriver of drivers) {
     await enqueueTreeCleanup({ treeId, storageDriver });

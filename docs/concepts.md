@@ -47,13 +47,17 @@ People, Media, and Search. Branch views are a browsing convenience only:
 **every member of an archive can always see the entire archive.** If you need
 real separation, use separate archives.
 
-## Places
+## Places and tags
 
 Locations entered on people (birth or death places) and media items are
 deduplicated case-insensitively within each archive. Open **People → Places** or
 click any place name on a profile, media item, or search result to see everyone
 and every file linked to that location. Editors can rename places, add notes,
 merge spelling variants together, or delete unused entries.
+
+Similarly, media tags live under **Media → Tags** for editors and admins, where
+spelling variants can be renamed, merged together without losing tagged files, or
+removed.
 
 ## Public archives
 
@@ -84,7 +88,10 @@ they were merged into.
 
 Members who can't edit directly (viewers and contributors) can **suggest
 corrections** on people, media, or the archive itself; admins get an email (if
-SMTP is configured) and review suggestions in one queue. Separately, an
-admin-only **audit log** records destructive and modifying actions — person
-and media changes, merges, membership and invite changes, and public-mode
-toggles — with configurable retention.
+SMTP is configured) and review suggestions in one queue, and submitters are
+emailed when their suggestion is accepted or declined. Separately, an admin-only
+**audit log** (with category filtering, search, and pagination) records
+destructive and modifying actions — person and media changes, merges, tag and
+place edits, membership and invite changes, and public-mode toggles — with
+configurable retention. Whole-archive deletions are retained as instance-level
+events on the Owner's **System status** page.
