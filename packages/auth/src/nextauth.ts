@@ -20,7 +20,6 @@ declare module "next-auth" {
       id: string;
       email?: string | null;
       name?: string | null;
-      image?: string | null;
     };
     /**
      * `users.updatedAt` as of sign-in. The guards reject a session whose stamp
@@ -98,18 +97,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth(() => ({
         const valid = await verifyPassword(parsed.data.password, user.passwordHash);
         if (!valid) return null;
         await Promise.all([resetRateLimit(emailKey), resetRateLimit(ipKey)]);
-        return { id: user.id, email: user.email, name: user.name, image: user.image };
+        return { id: user.id, email: user.email, name: user.name };
       },
     }),
   ],
   callbacks: {
     /**
      * Stamp the account's `updatedAt` into the token at sign-in. Sessions are
-     * JWTs, so the `sessions` table is inert and there is no server-side handle
-     * to revoke — without this stamp a token stolen before a password reset kept
-     * working for the full 30-day default afterwards. `users.updatedAt` is
-     * written only when a password changes (`changePassword`, `consumeResetToken`),
-     * so this invalidates sessions then and on nothing else.
+     * stateless JWTs with no server-side handle to revoke — without this stamp
+     * a token stolen before a password reset kept working for the full 30-day
+     * default afterwards. `users.updatedAt` is written only when a password
+     * changes (`changePassword`, `consumeResetToken`), so this invalidates
+     * sessions then and on nothing else.
      *
      * `user` is present only on a sign-in, which has just proved the password. Do
      * not stamp on `trigger: "update"` as well: a plain client POST to

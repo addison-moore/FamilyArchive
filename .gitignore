@@ -69,5 +69,4 @@ tests/smoke/playwright-report/
 # Plans are private (local-only, never committed)
 _plans/
 
-CLAUDE.md
 AGENTS.md

@@ -42,9 +42,8 @@ export const auditLogs = pgTable(
     id: text("id")
       .primaryKey()
       .$defaultFn(() => crypto.randomUUID()),
-    treeId: text("tree_id")
-      .notNull()
-      .references(() => trees.id, { onDelete: "cascade" }),
+    /** Null for instance-level events (e.g. archive deletion records). */
+    treeId: text("tree_id").references(() => trees.id, { onDelete: "cascade" }),
     actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
     /** e.g. "person.created", "media.tagged", "invite.revoked". */
     action: text("action").notNull(),

@@ -9,6 +9,7 @@ import { redirect } from "next/navigation";
 
 import { recordAudit } from "@/lib/audit";
 import { getCollection } from "@/lib/collections";
+import { MAX_TAG_NAME_LENGTH, normalizeTagName } from "@/lib/tags";
 
 const MEDIA_FILTER_KEYS = [
   "type",
@@ -88,10 +89,7 @@ export async function setMediaPageSizeAction(formData: FormData): Promise<void> 
 export async function bulkAddMediaTagAction(formData: FormData): Promise<void> {
   const treeId = String(formData.get("treeId") ?? "");
   const returnQuery = String(formData.get("returnQuery") ?? "");
-  const name = String(formData.get("name") ?? "")
-    .trim()
-    .toLowerCase()
-    .slice(0, 100);
+  const name = normalizeTagName(String(formData.get("name") ?? "")).slice(0, MAX_TAG_NAME_LENGTH);
   const { user } = await requireMemberRole(treeId, "contributor");
 
   const ids = parseSelectedMediaIds(formData);

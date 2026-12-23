@@ -12,6 +12,7 @@ import { enqueueEmail } from "@/lib/jobs";
 import { renderBrandedEmail } from "@familyarchive/shared";
 import { getMediaItem } from "@/lib/media";
 import { getPerson } from "@/lib/people";
+import { buildSuggestionResolutionEmail } from "@/lib/suggestions";
 import { getEnv, smtpConfigured } from "@familyarchive/config";
 
 const TARGET_TYPES = new Set(["person", "media", "tree"]);
@@ -122,8 +123,15 @@ export async function resolveSuggestionAction(formData: FormData): Promise<void>
         eq(suggestions.status, "open"),
       ),
     )
-    .returning({ id: suggestions.id });
-  if (resolved[0]) {
+    .returning({
+      id: suggestions.id,
+      suggestedBy: suggestions.suggestedBy,
+      targetType: suggestions.targetType,
+      targetId: suggestions.targetId,
+      message: suggestions.message,
+    });
+  const row = resolved[0];
+  if (row) {
     await recordAudit({
       treeId,
       actorId: user.id,
@@ -132,6 +140,65 @@ export async function resolveSuggestionAction(formData: FormData): Promise<void>
       targetId: suggestionId,
       summary: `Marked a suggestion ${decision}`,
     });
+
+    // Notify the submitter when SMTP is configured and another member resolved
+    // their suggestion. Best-effort: the resolution is already committed.
+    if (smtpConfigured() && row.suggestedBy && row.suggestedBy !== user.id) {
+      try {
+        const db = getDb();
+        const [submitterRows, treeRows] = await Promise.all([
+          db
+            .select({ email: users.email, role: users.role, membershipId: treeMemberships.id })
+            .from(users)
+            .leftJoin(
+              treeMemberships,
+              and(eq(treeMemberships.userId, users.id), eq(treeMemberships.treeId, treeId)),
+            )
+            .where(eq(users.id, row.suggestedBy))
+            .limit(1),
+          db
+            .select({ name: trees.name, isPublic: trees.isPublic })
+            .from(trees)
+            .where(eq(trees.id, treeId))
+            .limit(1),
+        ]);
+        const submitter = submitterRows[0];
+        const tree = treeRows[0];
+        if (
+          submitter?.email &&
+          (submitter.membershipId || submitter.role === "owner" || tree?.isPublic)
+        ) {
+          const appUrl = getEnv().APP_URL;
+          let targetLabel = "the archive";
+          let targetUrl = `${appUrl}/trees/${treeId}/suggestions`;
+          if (row.targetType === "person" && row.targetId) {
+            const person = await getPerson(treeId, row.targetId);
+            if (person) {
+              targetLabel = person.fullName;
+              targetUrl = `${appUrl}/trees/${treeId}/people/${person.id}`;
+            }
+          } else if (row.targetType === "media" && row.targetId) {
+            const media = await getMediaItem(treeId, row.targetId);
+            if (media) {
+              targetLabel = media.title || media.originalFilename;
+              targetUrl = `${appUrl}/trees/${treeId}/media/${media.id}`;
+            }
+          }
+          const email = buildSuggestionResolutionEmail({
+            treeName: tree?.name ?? "your archive",
+            targetLabel,
+            decision,
+            resolverLabel: user.name ?? user.email,
+            originalMessage: row.message,
+            resolutionNote: note,
+            targetUrl,
+          });
+          await enqueueEmail({ to: submitter.email, ...email });
+        }
+      } catch {
+        // Swallowed deliberately — the resolution itself succeeded.
+      }
+    }
   }
   revalidatePath(`/trees/${treeId}/suggestions`);
 }

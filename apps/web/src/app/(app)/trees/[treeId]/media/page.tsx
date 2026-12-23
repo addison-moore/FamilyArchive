@@ -28,6 +28,7 @@ import { Alert, PageHeader, SegmentedLinks } from "@/components/ui";
 import { resolveView } from "@/lib/branch";
 import { countMedia, listMedia, mediaUrl, thumbUrls } from "@/lib/media";
 import { getPersonChoice } from "@/lib/people";
+import { tagsUrl } from "@/lib/tags";
 import { trashUrl } from "@/lib/trash";
 
 function parseFilterYear(raw: string | undefined): number | undefined {
@@ -189,13 +190,18 @@ export default async function MediaPage({
       <PageHeader title="Media">
         {showUpload && <MediaUpload treeId={treeId} accept={accept} />}
         {canOpenTrash && (
-          // The upload button pushes itself to the end of the row. Without it, this has to.
-          <Link
-            href={trashUrl(treeId, "media")}
-            className={`${subtleButtonClass} no-underline ${showUpload ? "" : "ml-auto"}`}
-          >
-            Trash
-          </Link>
+          <>
+            {/* The upload button pushes itself to the end of the row. Without it, this has to. */}
+            <Link
+              href={tagsUrl(treeId)}
+              className={`${subtleButtonClass} no-underline ${showUpload ? "" : "ml-auto"}`}
+            >
+              Tags
+            </Link>
+            <Link href={trashUrl(treeId, "media")} className={`${subtleButtonClass} no-underline`}>
+              Trash
+            </Link>
+          </>
         )}
       </PageHeader>
 

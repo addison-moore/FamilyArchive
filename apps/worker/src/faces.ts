@@ -21,7 +21,7 @@ import type pino from "pino";
 
 import { EXEC_LIMITS } from "./exec-limits";
 import { filterFreshDetections } from "./face-boxes";
-import { readableImagePath } from "./image-input";
+import { isHeifMime, readableImagePath } from "./image-input";
 import { storageDriverFor } from "./storage";
 
 const execFileAsync = promisify(execFile);
@@ -77,11 +77,15 @@ async function detectFaces(job: Job<FaceDetectJob>, logger: pino.Logger): Promis
     const object = await driver.getStream(media.storageKey);
     await pipeline(object.stream, createWriteStream(sourcePath));
 
-    // Normalized PNG input: EXIF-rotated, bounded size; coordinates stay
-    // valid for the original because they are relative.
+    // Normalized PNG input: oriented upright, bounded size; coordinates stay
+    // valid for the displayed image because they are relative. Skip `.rotate()`
+    // on libheif-converted HEIC/HEIF files whose pixels are already oriented.
     const detectPath = path.join(workDir, "detect.png");
-    await sharp(await readableImagePath(sourcePath, media.mimeType, workDir), { failOn: "error" })
-      .rotate()
+    let detectImage = sharp(await readableImagePath(sourcePath, media.mimeType, workDir), {
+      failOn: "error",
+    });
+    if (!isHeifMime(media.mimeType)) detectImage = detectImage.rotate();
+    await detectImage
       .resize(1600, 1600, { fit: "inside", withoutEnlargement: true })
       .png()
       .toFile(detectPath);

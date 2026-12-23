@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
-import { collectionYearCondition } from "./search";
+import { collectionYearCondition, parseSearchGroup, SEARCH_PAGE_SIZE } from "./search";
 
 /**
  * Regression guard for a cross-archive leak. The year filter used to be a single
@@ -63,5 +63,17 @@ describe("isSelfContained", () => {
 
   it("accepts a fully wrapped disjunction", () => {
     expect(isSelfContained('((a and b) or "start_year" = $2)')).toBe(true);
+  });
+});
+
+describe("parseSearchGroup", () => {
+  it("accepts valid group keys and rejects unknown values", () => {
+    expect(parseSearchGroup("people")).toBe("people");
+    expect(parseSearchGroup("media")).toBe("media");
+    expect(parseSearchGroup("collections")).toBe("collections");
+    expect(parseSearchGroup("places")).toBe("places");
+    expect(parseSearchGroup("tags")).toBeUndefined();
+    expect(parseSearchGroup(undefined)).toBeUndefined();
+    expect(SEARCH_PAGE_SIZE).toBe(50);
   });
 });

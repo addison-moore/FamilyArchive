@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { computeGenerations, type GraphAdjacency } from "./tree-graph";
+import { computeGenerations, wouldCreateParentCycle, type GraphAdjacency } from "./tree-graph";
 
 /** Build adjacency from "parent>child" and "a=b" (partner) edge shorthand. */
 function graph(...edges: string[]): GraphAdjacency {
@@ -76,5 +76,35 @@ describe("computeGenerations", () => {
     g.parentsOf.set("kid", ["ghost"]);
     const gens = computeGenerations(g, "me", "both");
     expect(gens.has("ghost")).toBe(false);
+  });
+});
+
+describe("wouldCreateParentCycle", () => {
+  const edges = (...pairs: [string, string][]) =>
+    pairs.map(([fromPersonId, toPersonId]) => ({ fromPersonId, toPersonId }));
+
+  it("rejects a self-loop", () => {
+    expect(wouldCreateParentCycle([], "a", "a")).toBe(true);
+  });
+
+  it("rejects reversing a direct parent edge", () => {
+    expect(wouldCreateParentCycle(edges(["a", "b"]), "b", "a")).toBe(true);
+  });
+
+  it("rejects a multi-generation ancestor cycle", () => {
+    expect(wouldCreateParentCycle(edges(["a", "b"], ["b", "c"], ["c", "d"]), "d", "a")).toBe(true);
+  });
+
+  it("allows valid non-cyclic parent links including diamonds", () => {
+    // Cousins sharing a grandparent, or adding a second parent, is not a cycle.
+    expect(
+      wouldCreateParentCycle(edges(["gran", "p1"], ["gran", "p2"], ["p1", "kid"]), "p2", "kid"),
+    ).toBe(false);
+    expect(wouldCreateParentCycle(edges(["a", "b"], ["b", "c"]), "a", "c")).toBe(false);
+  });
+
+  it("terminates cleanly even if an existing graph already contains an unrelated cycle", () => {
+    expect(wouldCreateParentCycle(edges(["x", "y"], ["y", "x"]), "x", "z")).toBe(false);
+    expect(wouldCreateParentCycle(edges(["x", "y"], ["y", "x"]), "z", "x")).toBe(false);
   });
 });

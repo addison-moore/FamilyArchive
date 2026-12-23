@@ -33,6 +33,7 @@ import {
 } from "@/lib/jobs";
 import { canEditMedia, getMediaItem } from "@/lib/media";
 import { getPerson, resolvePlaceId } from "@/lib/people";
+import { MAX_TAG_NAME_LENGTH, normalizeTagName } from "@/lib/tags";
 
 function mediaPath(treeId: string, mediaId: string): string {
   return `/trees/${treeId}/media/${mediaId}`;
@@ -106,7 +107,7 @@ export async function updateMediaAction(formData: FormData): Promise<void> {
   redirect(mediaPath(treeId, mediaId));
 }
 
-/** Moves the item to Trash (PRD §5.8). Its files stay in storage until an admin removes it. */
+/** Moves the item to Trash. Its files stay in storage until an admin removes it. */
 export async function deleteMediaAction(formData: FormData): Promise<void> {
   const treeId = String(formData.get("treeId") ?? "");
   const mediaId = String(formData.get("mediaId") ?? "");
@@ -137,10 +138,7 @@ export async function deleteMediaAction(formData: FormData): Promise<void> {
 export async function addMediaTagAction(formData: FormData): Promise<void> {
   const treeId = String(formData.get("treeId") ?? "");
   const mediaId = String(formData.get("mediaId") ?? "");
-  const name = String(formData.get("name") ?? "")
-    .trim()
-    .toLowerCase()
-    .slice(0, 100);
+  const name = normalizeTagName(String(formData.get("name") ?? "")).slice(0, MAX_TAG_NAME_LENGTH);
   await requireMemberRole(treeId, "contributor");
   if (!name || !(await getMediaItem(treeId, mediaId))) return;
 

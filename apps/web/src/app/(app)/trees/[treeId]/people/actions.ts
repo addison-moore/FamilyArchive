@@ -21,6 +21,7 @@ import { recordAudit } from "@/lib/audit";
 import { findSimilarPeople } from "@/lib/duplicates";
 import { getPerson, resolvePlaceId } from "@/lib/people";
 import { savePeoplePageSize } from "@/lib/preferences";
+import { createsParentCycle } from "@/lib/tree-graph";
 
 function peoplePath(treeId: string): string {
   return `/trees/${treeId}/people`;
@@ -210,7 +211,7 @@ export async function updatePersonAction(formData: FormData): Promise<void> {
   redirect(`${peoplePath(treeId)}/${personId}`);
 }
 
-/** Moves the person to Trash (PRD §5.8): the row is kept, flagged, and filtered out. */
+/** Moves the person to Trash: the row is kept, flagged, and filtered out. */
 export async function deletePersonAction(formData: FormData): Promise<void> {
   const treeId = String(formData.get("treeId") ?? "");
   const personId = String(formData.get("personId") ?? "");
@@ -298,6 +299,16 @@ export async function addRelationshipAction(formData: FormData): Promise<void> {
 
   const [fromPersonId, toPersonId] =
     direction === "parent" ? [otherPersonId, personId] : [personId, otherPersonId];
+
+  // Prevent making someone their own ancestor (direct reversal or multi-hop loop).
+  if (
+    isParentRelationshipType(type) &&
+    (await createsParentCycle(treeId, fromPersonId, toPersonId))
+  ) {
+    return fail(
+      "That would create a loop in the family tree — a person can't be their own ancestor.",
+    );
+  }
 
   // Partner edges are symmetric — reject the mirrored duplicate too.
   if (isPartnerRelationshipType(type)) {

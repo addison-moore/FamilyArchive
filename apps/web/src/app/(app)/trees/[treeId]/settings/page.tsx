@@ -3,7 +3,7 @@ import { getEnv, smtpConfigured } from "@familyarchive/config";
 import { notFound } from "next/navigation";
 import { getDb, invites, treeMemberships, trees, users } from "@familyarchive/db";
 import { formatBytes, TREE_ROLES } from "@familyarchive/shared";
-import { and, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 
 import {
   buttonClass,
@@ -19,6 +19,7 @@ import { Alert, Badge, PageHeader } from "@/components/ui";
 
 import { ExportStatusPoller } from "@/components/export-status-poller";
 import { latestExport } from "@/lib/export";
+import { activeInviteCondition } from "@/lib/invites";
 import { QUOTA_FULL_ADMIN_MESSAGE, quotaState } from "@/lib/quota";
 import { importsUrl, sourcesSummary } from "@/lib/sources";
 import { trashSummary, trashUrl } from "@/lib/trash";
@@ -76,13 +77,7 @@ export default async function TreeSettingsPage({
     db
       .select()
       .from(invites)
-      .where(
-        and(
-          eq(invites.treeId, treeId),
-          isNull(invites.revokedAt),
-          gt(invites.expiresAt, new Date()),
-        ),
-      )
+      .where(and(eq(invites.treeId, treeId), activeInviteCondition()))
       .orderBy(desc(invites.createdAt)),
   ]);
   const tree = treeRows[0];
@@ -193,38 +188,47 @@ export default async function TreeSettingsPage({
           </Alert>
         )}
 
-        <form action={createInviteAction} className="flex flex-wrap items-end gap-3">
+        <form action={createInviteAction} className="space-y-3">
           <input type="hidden" name="treeId" value={treeId} />
-          <Field label="Role">
-            <select name="role" defaultValue="viewer" className={`${inputClass} w-auto capitalize`}>
-              {TREE_ROLES.map((role) => (
-                <option key={role} value={role}>
-                  {role}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Expires (days)">
-            <input
-              name="expiresInDays"
-              type="number"
-              min={1}
-              max={90}
-              defaultValue={7}
-              className={`${inputClass} w-28`}
-            />
-          </Field>
-          <Field label="Email to (optional)" className="min-w-48 flex-1">
-            <input
-              name="email"
-              type="email"
-              placeholder="relative@example.com"
-              className={inputClass}
-            />
-          </Field>
-          <button type="submit" className={buttonClass}>
-            Create invite
-          </button>
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label="Role">
+              <select
+                name="role"
+                defaultValue="viewer"
+                className={`${inputClass} w-auto capitalize`}
+              >
+                {TREE_ROLES.map((role) => (
+                  <option key={role} value={role}>
+                    {role}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Expires (days)">
+              <input
+                name="expiresInDays"
+                type="number"
+                min={1}
+                max={90}
+                defaultValue={7}
+                className={`${inputClass} w-28`}
+              />
+            </Field>
+            <Field label="Email to (optional)" className="min-w-48 flex-1">
+              <input
+                name="email"
+                type="email"
+                placeholder="relative@example.com"
+                className={inputClass}
+              />
+            </Field>
+            <button type="submit" className={buttonClass}>
+              Create invite
+            </button>
+          </div>
+          <CheckboxField name="singleUse">
+            Single-use link (expires automatically after one person joins)
+          </CheckboxField>
         </form>
 
         {activeInvites.length > 0 && (
@@ -235,14 +239,22 @@ export default async function TreeSettingsPage({
                 className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm">
-                    <Badge className="capitalize">{item.role}</Badge> {item.email ?? "link only"}
+                  <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                    <Badge className="capitalize">{item.role}</Badge>
+                    {item.maxUses === 1 && <Badge tone="neutral">single-use</Badge>}
+                    <span>{item.email ?? "link only"}</span>
                   </div>
                   <div className="truncate font-mono text-xs text-archive-700">
                     {appUrl}/invite/{item.token}
                   </div>
                   <div className="text-xs text-archive-700">
                     expires {item.expiresAt.toDateString()}
+                    {item.maxUses === null && item.usedCount > 0 && (
+                      <>
+                        {" "}
+                        · used {item.usedCount} {item.usedCount === 1 ? "time" : "times"}
+                      </>
+                    )}
                   </div>
                 </div>
                 <form action={revokeInviteAction}>
