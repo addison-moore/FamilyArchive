@@ -26,7 +26,16 @@ describe("getEnv", () => {
     expect(env.MEDIA_STORAGE_DRIVER).toBe("local");
     expect(env.MEDIA_QUOTA_MB).toBe(0);
     expect(env.MEDIA_MAX_UPLOAD_MB).toBe(250);
+    expect(env.OCR_MAX_PAGES).toBe(200);
     expect(env.APP_URL).toBe("http://localhost:3000");
+  });
+
+  it("accepts 0 for unlimited OCR_MAX_PAGES and rejects negative values", async () => {
+    const unlimited = await loadEnv({ ...REQUIRED, OCR_MAX_PAGES: "0" });
+    expect(unlimited().OCR_MAX_PAGES).toBe(0);
+
+    const negative = await loadEnv({ ...REQUIRED, OCR_MAX_PAGES: "-5" });
+    expect(() => negative()).toThrow(/OCR_MAX_PAGES/);
   });
 
   it('treats empty strings as unset (compose renders absent vars as "")', async () => {

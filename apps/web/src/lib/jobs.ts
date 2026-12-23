@@ -31,7 +31,11 @@ const ENQUEUE_TIMEOUT_MS = 5_000;
 
 const queues = new Map<string, Queue>();
 
-function getQueue<T>(name: string, defaultJobOptions: object = DEFAULT_JOB_OPTIONS): Queue<T> {
+/** Shared cached BullMQ queue handle (offline queue disabled so web requests fail fast). */
+export function getSharedQueue<T = unknown>(
+  name: string,
+  defaultJobOptions: object = DEFAULT_JOB_OPTIONS,
+): Queue<T> {
   let queue = queues.get(name);
   if (!queue) {
     queue = new Queue(name, {
@@ -45,6 +49,8 @@ function getQueue<T>(name: string, defaultJobOptions: object = DEFAULT_JOB_OPTIO
   }
   return queue as Queue<T>;
 }
+
+const getQueue = getSharedQueue;
 
 /** Covers the first connection too, which waits for Valkey however the queue is set up. */
 async function withinTimeout(pending: Promise<unknown>): Promise<void> {

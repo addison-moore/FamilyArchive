@@ -9,6 +9,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 import { users } from "./auth";
@@ -39,7 +40,10 @@ export const places = pgTable(
     createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
   },
-  (table) => [index("places_tree_idx").on(table.treeId)],
+  (table) => [
+    index("places_tree_idx").on(table.treeId),
+    uniqueIndex("places_tree_name_unique").on(table.treeId, sql`lower(${table.displayName})`),
+  ],
 );
 
 export const people = pgTable(

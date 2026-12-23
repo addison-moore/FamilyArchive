@@ -38,6 +38,7 @@ import {
 } from "@/lib/trash";
 
 import {
+  emptyTrashAction,
   purgeMediaAction,
   purgePersonAction,
   restoreMediaAction,
@@ -285,6 +286,7 @@ export default async function TrashPage({
     duplicateOf?: string;
     restored?: string;
     removed?: string;
+    emptied?: string;
   }>;
 }) {
   const { treeId } = await params;
@@ -303,6 +305,7 @@ export default async function TrashPage({
     duplicateOf,
     restored,
     removed,
+    emptied,
   } = await searchParams;
 
   const view = parseTrashView(viewParam);
@@ -330,8 +333,13 @@ export default async function TrashPage({
       : []),
   ];
 
+  const emptiedCount = emptied !== undefined ? Number(emptied) : null;
+  const emptyNoun = view === "media" ? "items" : view === "people" ? "people" : "merged records";
+  const emptySingleNoun =
+    view === "media" ? "item" : view === "people" ? "person" : "merged record";
+
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="relative mx-auto max-w-3xl space-y-4">
       <PageHeader
         title="Trash"
         description={
@@ -341,6 +349,43 @@ export default async function TrashPage({
             {summary.bytes > 0 &&
               ` Files in Trash use ${formatBytes(summary.bytes)} of storage until then.`}
           </>
+        }
+        actions={
+          canPurge &&
+          total > 0 && (
+            <Dropdown
+              className="sm:relative"
+              summaryClassName={`${dangerButtonClass} block cursor-pointer list-none`}
+              summary="Empty Trash…"
+            >
+              <div
+                className={`${popoverPanelClass} absolute right-0 left-0 mt-2 space-y-3 text-left sm:left-auto sm:w-80`}
+              >
+                <p className="text-sm text-archive-700">
+                  Permanently removes all {total} {total === 1 ? emptySingleNoun : emptyNoun} in
+                  this tab
+                  {view === "media" && summary.bytes > 0 ? ` (${formatBytes(summary.bytes)})` : ""}.
+                  This can&apos;t be undone.
+                </p>
+                <form action={emptyTrashAction} className="space-y-3">
+                  <input type="hidden" name="treeId" value={treeId} />
+                  <input type="hidden" name="view" value={view} />
+                  <Field label="Type EMPTY to confirm">
+                    <input
+                      name="confirm"
+                      required
+                      autoComplete="off"
+                      placeholder="EMPTY"
+                      className={inputClass}
+                    />
+                  </Field>
+                  <button type="submit" className={`${dangerButtonClass} w-full`}>
+                    Empty Trash permanently
+                  </button>
+                </form>
+              </div>
+            </Dropdown>
+          )
         }
       />
 
@@ -369,6 +414,11 @@ export default async function TrashPage({
         </Alert>
       )}
       {removed && <Alert tone="success">Permanently removed.</Alert>}
+      {emptiedCount !== null && Number.isFinite(emptiedCount) && (
+        <Alert tone="success">
+          Permanently removed {emptiedCount} {emptiedCount === 1 ? emptySingleNoun : emptyNoun}.
+        </Alert>
+      )}
 
       <SegmentedLinks
         label="What to show"

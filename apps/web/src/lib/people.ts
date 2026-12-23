@@ -439,23 +439,28 @@ export async function getRelationshipGraph(
   );
 }
 
-/** Find-or-create a place by display name within a tree; null for blank input. */
+/** Find-or-create a place by case-insensitive display name within a tree; null for blank input. */
 export async function resolvePlaceId(
   treeId: string,
   displayName: string | null,
 ): Promise<string | null> {
-  const name = displayName?.trim();
+  const name = displayName?.trim().replace(/\s+/g, " ");
   if (!name) return null;
   const db = getDb();
-  const existing = await db
-    .select({ id: places.id })
-    .from(places)
-    .where(and(eq(places.treeId, treeId), eq(places.displayName, name)))
-    .limit(1);
+  const findExisting = () =>
+    db
+      .select({ id: places.id })
+      .from(places)
+      .where(and(eq(places.treeId, treeId), sql`lower(${places.displayName}) = lower(${name})`))
+      .limit(1);
+  const existing = await findExisting();
   if (existing[0]) return existing[0].id;
   const inserted = await db
     .insert(places)
     .values({ treeId, displayName: name })
+    .onConflictDoNothing()
     .returning({ id: places.id });
-  return inserted[0]?.id ?? null;
+  if (inserted[0]) return inserted[0].id;
+  const raced = await findExisting();
+  return raced[0]?.id ?? null;
 }

@@ -3,9 +3,9 @@ import { bigint, integer, jsonb, pgTable, text, timestamp, unique } from "drizzl
 import { mediaItems } from "./media";
 
 /**
- * Generated derivatives of immutable originals: thumbnails,
- * PDF page previews, video frame grabs. Regenerable — rows and objects are
- * overwritten on reprocess.
+ * Generated derivatives of immutable originals: thumbnails, full-size
+ * previews, PDF page previews, video frame grabs. Regenerable — rows and
+ * objects are overwritten on reprocess.
  */
 export const mediaDerivatives = pgTable(
   "media_derivatives",
@@ -16,7 +16,7 @@ export const mediaDerivatives = pgTable(
     mediaId: text("media_id")
       .notNull()
       .references(() => mediaItems.id, { onDelete: "cascade" }),
-    /** "thumb" | "pdf_page" | "video_thumb" (shared DERIVATIVE_KINDS). */
+    /** "thumb" | "preview" | "pdf_page" | "video_thumb" (shared DERIVATIVE_KINDS). */
     kind: text("kind").notNull(),
     /** 1-based page for pdf_page; 0 otherwise (keeps the uniqueness simple). */
     page: integer("page").notNull().default(0),

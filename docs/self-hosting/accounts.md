@@ -13,11 +13,15 @@ menu at the top right.
 - A change of email takes effect straight away and isn't confirmed by a link, so check
   the new address before saving.
 
-## Managing users (Owner only)
+## Managing users and system status (Owner only)
 
 **Manage users** lists every account and the archives it belongs to. Roles are set in
 each archive's settings. From here the Owner can create a password reset link or remove
 an account. Both are recorded in the audit log of each archive the person belongs to.
+
+**System status** (also in the Owner account menu) shows live PostgreSQL and Valkey
+connectivity, active background worker connections, per-queue job counts, recent failed
+jobs with one-click retry, and storage usage.
 
 ### Removing an account
 

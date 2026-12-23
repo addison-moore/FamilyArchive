@@ -458,7 +458,12 @@ export async function restorePerson(
  * Throughout, an unmarked row in Trash still has its original, and a row that may
  * have lost its original is marked. A retry from any point finishes the job.
  */
-export async function purgeMedia(treeId: string, mediaId: string, actorId: string): Promise<void> {
+export async function purgeMedia(
+  treeId: string,
+  mediaId: string,
+  actorId: string,
+  options?: { skipUsageRecompute?: boolean },
+): Promise<void> {
   const db = getDb();
   const scope = and(eq(mediaItems.id, mediaId), trashedMediaScope(treeId));
   const [media] = await db
@@ -580,9 +585,11 @@ export async function purgeMedia(treeId: string, mediaId: string, actorId: strin
 
   // 6. Space freed. Also resets the 90%/100% notice state; the nightly recompute would
   //    correct the counter if this fails.
-  await recomputeInstanceUsage()
-    .then(maybeNotifyOwners)
-    .catch((error: unknown) => console.error("purge: quota bookkeeping failed:", error));
+  if (!options?.skipUsageRecompute) {
+    await recomputeInstanceUsage()
+      .then(maybeNotifyOwners)
+      .catch((error: unknown) => console.error("purge: quota bookkeeping failed:", error));
+  }
 }
 
 /**
@@ -627,4 +634,96 @@ export async function purgePerson(
       },
     });
   });
+}
+
+export interface EmptyTrashResult {
+  removed: number;
+  failed: number;
+  lastError: string | null;
+}
+
+/**
+ * Permanently remove every item in one Trash tab (media, people, or merged),
+ * reusing the single-item purge routines so storage cleanup, references,
+ * quota accounting, and per-item audit entries stay consistent.
+ */
+export async function emptyTrash(
+  treeId: string,
+  view: TrashView,
+  actorId: string,
+): Promise<EmptyTrashResult> {
+  const db = getDb();
+  let removed = 0;
+  let failed = 0;
+  let lastError: string | null = null;
+
+  if (view === "media") {
+    const rows = await db
+      .select({ id: mediaItems.id })
+      .from(mediaItems)
+      .where(trashedMediaScope(treeId));
+
+    for (let i = 0; i < rows.length; i++) {
+      const id = rows[i]?.id;
+      if (!id) continue;
+      try {
+        await purgeMedia(treeId, id, actorId, { skipUsageRecompute: true });
+        removed++;
+      } catch (error) {
+        if (error instanceof TrashError) {
+          if (error.message === NO_LONGER_IN_TRASH) continue;
+          failed++;
+          lastError = error.message;
+          // If storage can't be reached at all, stop rather than failing every row.
+          if (error.message.startsWith("Storage can't be reached")) {
+            failed += rows.length - i - 1;
+            break;
+          }
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    if (removed > 0) {
+      await recomputeInstanceUsage()
+        .then(maybeNotifyOwners)
+        .catch((error: unknown) => console.error("emptyTrash: quota bookkeeping failed:", error));
+    }
+  } else {
+    const rows = await db
+      .select({ id: people.id })
+      .from(people)
+      .where(
+        and(
+          eq(people.treeId, treeId),
+          isNotNull(people.deletedAt),
+          view === "merged" ? sql`${mergedInto} is not null` : sql`${mergedInto} is null`,
+        ),
+      );
+
+    for (const row of rows) {
+      try {
+        await purgePerson(treeId, row.id, actorId);
+        removed++;
+      } catch (error) {
+        if (error instanceof TrashError && error.message === NO_LONGER_IN_TRASH) continue;
+        throw error;
+      }
+    }
+  }
+
+  if (removed > 0) {
+    await recordAudit({
+      treeId,
+      actorId,
+      action: "trash.emptied",
+      targetType: "tree",
+      targetId: treeId,
+      summary: `Emptied Trash (${view}): permanently removed ${removed} ${removed === 1 ? "item" : "items"}`,
+      metadata: { view, removed, failed },
+    });
+  }
+
+  return { removed, failed, lastError };
 }

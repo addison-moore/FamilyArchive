@@ -129,6 +129,7 @@ export default async function MediaDetailPage({
   const { prevId, nextId } = await adjacentMedia(treeId, media);
   const pdfPages = derivatives.filter((d) => d.kind === "pdf_page");
   const videoThumb = derivatives.find((d) => d.kind === "video_thumb");
+  const preview = derivatives.find((d) => d.kind === "preview");
   const thumb = derivatives.find((d) => d.kind === "thumb");
   const [memberOf, allCollections] = await Promise.all([
     collectionsForMedia(treeId, mediaId),
@@ -160,6 +161,16 @@ export default async function MediaDetailPage({
     canTag ? "pr-1" : "pr-3"
   }`;
   const url = mediaUrl(treeId, mediaId);
+  // Images use the 2048px preview derivative when present (required for HEIC
+  // and TIFF, and faster for huge scans), falling back to the original only for
+  // formats browsers can decode directly.
+  const stageImageUrl = isImageMime(media.mimeType)
+    ? preview
+      ? derivativeUrl(treeId, mediaId, preview.id)
+      : isBrowserRenderableImage(media.mimeType)
+        ? url
+        : null
+    : null;
   const dateText = formatDateParts({
     year: media.dateYear,
     month: media.dateMonth,
@@ -175,13 +186,13 @@ export default async function MediaDetailPage({
       {/* Stage: the media is the page. Chevrons + arrow keys navigate the library. */}
       <div className="relative overflow-hidden rounded-xl bg-archive-100/40">
         <div className="flex items-center justify-center">
-          {/* HEIC and TIFF are accepted on upload but decode in no mainstream
-              browser, and there is no full-size derivative to substitute — so
-              they fall through to the download card rather than a broken <img>
-              with a face-tagging overlay sitting on nothing. */}
-          {isBrowserRenderableImage(media.mimeType) ? (
+          {/* Render the 2048px preview when available (covers HEIC, TIFF, and
+              huge scans), or the original for browser-renderable formats. Only
+              falls through to the download card while a HEIC/TIFF preview is
+              still generating. */}
+          {stageImageUrl ? (
             <FaceTagger
-              imageUrl={url}
+              imageUrl={stageImageUrl}
               alt={media.title ?? media.originalFilename}
               faces={faces}
               treeId={treeId}
@@ -248,7 +259,16 @@ export default async function MediaDetailPage({
           )}
           {(dateText || placeName) && (
             <p className="text-sm text-archive-700">
-              {[dateText, placeName].filter(Boolean).join(" · ")}
+              {dateText}
+              {dateText && placeName ? " · " : ""}
+              {media.placeId && placeName ? (
+                <Link
+                  href={`/trees/${treeId}/places/${media.placeId}`}
+                  className="text-accent-600 hover:underline"
+                >
+                  {placeName}
+                </Link>
+              ) : null}
             </p>
           )}
           {media.processingStatus !== "processed" && (
@@ -293,7 +313,18 @@ export default async function MediaDetailPage({
                 {placeName && (
                   <div>
                     <dt className="inline font-medium">Place: </dt>
-                    <dd className="inline text-archive-700">{placeName}</dd>
+                    <dd className="inline text-archive-700">
+                      {media.placeId ? (
+                        <Link
+                          href={`/trees/${treeId}/places/${media.placeId}`}
+                          className="text-accent-600 hover:underline"
+                        >
+                          {placeName}
+                        </Link>
+                      ) : (
+                        placeName
+                      )}
+                    </dd>
                   </div>
                 )}
                 <div>
@@ -501,6 +532,15 @@ export default async function MediaDetailPage({
               <a href={url} download={media.originalFilename} className={menuItemClass}>
                 Download original
               </a>
+              {isEditor && (
+                <form action={reprocessMediaAction}>
+                  <input type="hidden" name="treeId" value={treeId} />
+                  <input type="hidden" name="mediaId" value={mediaId} />
+                  <button type="submit" className={menuItemClass}>
+                    Regenerate previews
+                  </button>
+                </form>
+              )}
               {isEditor && isImageMime(media.mimeType) && taggedPeople.length > 0 && (
                 <details>
                   <summary className={menuItemClass}>Use as profile photo</summary>
@@ -573,7 +613,7 @@ export default async function MediaDetailPage({
             <summary
               className="cursor-pointer list-none rounded-full border border-dashed border-archive-200 px-3 py-1 text-sm text-archive-700 hover:bg-archive-50"
               title={
-                isBrowserRenderableImage(media.mimeType)
+                stageImageUrl
                   ? "Tag someone — or click their face in the photo"
                   : "Tag someone in this item"
               }

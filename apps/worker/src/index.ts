@@ -6,6 +6,7 @@ import { startAuditCleanup } from "./audit-cleanup";
 import { startEmailWorker } from "./email";
 import { startExportWorker } from "./export";
 import { startFacesWorker } from "./faces";
+import { startWorkerHealthHeartbeat } from "./health";
 import { startMediaWorker } from "./media";
 import { startTextWorkers } from "./text-jobs";
 import { startTreeCleanupWorker } from "./tree-cleanup";
@@ -40,6 +41,8 @@ const workers = [
   treeCleanupWorker,
 ];
 
+const healthHeartbeat = startWorkerHealthHeartbeat(connection, workers, logger);
+
 logger.info({ queues: workers.map((w) => w.name) }, "worker started");
 
 let shuttingDown = false;
@@ -48,6 +51,7 @@ async function shutdown(signal: string, exitCode = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info({ signal }, "shutting down");
+  await healthHeartbeat.stop();
   await Promise.all(workers.map((w) => w.close()));
   process.exit(exitCode);
 }

@@ -10,6 +10,7 @@ import {
 import type { RelationshipType } from "@familyarchive/shared";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
 
 import {
   buttonClass,
@@ -199,12 +200,37 @@ export default async function PersonProfilePage({
     approx: person.deathApprox,
   });
 
-  const facts: { label: string; value: string }[] = [];
+  const renderPlaceLink = (placeId: string | null, name: string | null) =>
+    placeId && name ? (
+      <Link href={`/trees/${treeId}/places/${placeId}`} className="text-accent-600 hover:underline">
+        {name}
+      </Link>
+    ) : null;
+
+  const facts: { label: string; value: ReactNode }[] = [];
   if (birthText || birthPlace) {
-    facts.push({ label: "Born", value: [birthText, birthPlace].filter(Boolean).join(" · ") });
+    facts.push({
+      label: "Born",
+      value: (
+        <>
+          {birthText}
+          {birthText && birthPlace ? " · " : ""}
+          {renderPlaceLink(person.birthPlaceId, birthPlace)}
+        </>
+      ),
+    });
   }
   if (deathText || deathPlace) {
-    facts.push({ label: "Died", value: [deathText, deathPlace].filter(Boolean).join(" · ") });
+    facts.push({
+      label: "Died",
+      value: (
+        <>
+          {deathText}
+          {deathText && deathPlace ? " · " : ""}
+          {renderPlaceLink(person.deathPlaceId, deathPlace)}
+        </>
+      ),
+    });
   }
   if (person.gender !== "unknown") {
     facts.push({

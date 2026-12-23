@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { mediaItems } from "./schema";
 
 /** The per-subsystem sections of `media_items.metadata`. */
-export type MediaMetadataSection = "processing" | "ocr" | "ai" | "faces" | "purge";
+export type MediaMetadataSection = "processing" | "ocr" | "ai" | "faces" | "exif" | "purge";
 
 /**
  * A `metadata` value that merges `patch` into one section, for use in `.set()`.

@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import {
+  emptyTrash,
   parseTrashView,
   purgeMedia,
   purgePerson,
@@ -99,6 +100,34 @@ export async function purgePersonAction(formData: FormData): Promise<void> {
   const refused = await refusal(() => purgePerson(treeId, personId, user.id));
   revalidatePath(`/trees/${treeId}`, "layout");
   redirect(trashUrl(treeId, view, refused ? { error: refused.message } : { removed: "1" }));
+}
+
+/** Permanently remove every item in one Trash tab (admin+). */
+export async function emptyTrashAction(formData: FormData): Promise<void> {
+  const treeId = String(formData.get("treeId") ?? "");
+  const view = parseTrashView(formData.get("view"));
+  const { user } = await requireMemberRole(treeId, "admin");
+  const typed = String(formData.get("confirm") ?? "")
+    .trim()
+    .toUpperCase();
+  if (typed !== "EMPTY") {
+    redirect(trashUrl(treeId, view, { error: 'Type "EMPTY" to confirm' }));
+  }
+
+  const result = await emptyTrash(treeId, view, user.id);
+  revalidatePath(`/trees/${treeId}`, "layout");
+  if (result.failed > 0) {
+    const prefix =
+      result.removed > 0
+        ? `Removed ${result.removed} ${result.removed === 1 ? "item" : "items"}, but ${result.failed} could not be removed.`
+        : `Could not empty Trash (${result.failed} failed).`;
+    redirect(
+      trashUrl(treeId, view, {
+        error: result.lastError ? `${prefix} ${result.lastError}` : prefix,
+      }),
+    );
+  }
+  redirect(trashUrl(treeId, view, { emptied: String(result.removed) }));
 }
 
 /** Rows per page, in the URL like the media grid's. Returns to the first page. */

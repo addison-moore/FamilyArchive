@@ -42,9 +42,18 @@ archive: the default "**My branch**" scope on People and Media shows your blood
 relatives — your anchor's ancestors, all their descendants, and the partners of
 those people — without ever wandering into an in-law's unrelated branch.
 
-Switch to "Everyone" any time. Branch views are a browsing convenience only:
+Switch to "Everyone" any time — your choice is remembered per archive across
+People, Media, and Search. Branch views are a browsing convenience only:
 **every member of an archive can always see the entire archive.** If you need
 real separation, use separate archives.
+
+## Places
+
+Locations entered on people (birth or death places) and media items are
+deduplicated case-insensitively within each archive. Open **People → Places** or
+click any place name on a profile, media item, or search result to see everyone
+and every file linked to that location. Editors can rename places, add notes,
+merge spelling variants together, or delete unused entries.
 
 ## Public archives
 
@@ -61,7 +70,8 @@ the tree, lists and search, but nothing is lost: restoring brings back a person'
 relationships and photo tags, and a file's tags and collections. Editors and admins
 can restore from Trash, which they reach from the Media and People pages.
 
-An admin can also **remove an item permanently**, which deletes its record and, for
+An admin can also **remove an item permanently** (individually, or all at once
+per tab via **Empty Trash…**), which deletes its record and, for
 a file, the original and its previews from storage. That is the only thing that
 frees the space a deleted file uses, and it can't be undone: only a backup or an
 earlier export can bring the item back. Nothing is ever removed automatically.

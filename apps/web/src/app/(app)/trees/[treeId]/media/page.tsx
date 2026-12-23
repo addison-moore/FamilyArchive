@@ -1,7 +1,8 @@
 import { requireTreeRole } from "@familyarchive/auth";
-import { getDb, tags } from "@familyarchive/db";
+import { collections, getDb, places, tags } from "@familyarchive/db";
 import {
   DEFAULT_PAGE_SIZE,
+  isBrowserRenderableImage,
   MEDIA_TYPE_LABELS,
   MEDIA_TYPES,
   pageCount,
@@ -17,7 +18,7 @@ import { setMediaPageSizeAction } from "./actions";
 
 import { Card, inputClass, subtleButtonClass } from "@/components/form";
 import { ListPager } from "@/components/list-pager";
-import { MediaThumb } from "@/components/media-thumb";
+import { MediaGrid } from "@/components/media-grid";
 import { MediaUpload } from "@/components/media-upload";
 import { PersonPicker } from "@/components/person-picker";
 import { QUOTA_FULL_ADMIN_MESSAGE, QUOTA_FULL_MESSAGE, quotaState } from "@/lib/quota";
@@ -25,11 +26,17 @@ import { ScopeToggle } from "@/components/scope-toggle";
 import { TrashedNotice } from "@/components/trashed-notice";
 import { Alert, PageHeader, SegmentedLinks } from "@/components/ui";
 import { resolveView } from "@/lib/branch";
-import { countMedia, listMedia, thumbUrls } from "@/lib/media";
+import { countMedia, listMedia, mediaUrl, thumbUrls } from "@/lib/media";
 import { getPersonChoice } from "@/lib/people";
 import { trashUrl } from "@/lib/trash";
 
-/** Media library grid: all/my-uploads, type, tag, person filters. */
+function parseFilterYear(raw: string | undefined): number | undefined {
+  if (!raw || !/^\d{1,4}$/.test(raw.trim())) return undefined;
+  const year = Number(raw.trim());
+  return year >= 1 && year <= 9999 ? year : undefined;
+}
+
+/** Media library grid: all/my-uploads, type, tag, person, place, and date filters. */
 export default async function MediaPage({
   params,
   searchParams,
@@ -39,36 +46,58 @@ export default async function MediaPage({
     type?: string;
     tag?: string;
     person?: string;
+    place?: string;
+    from?: string;
+    to?: string;
     mine?: string;
     scope?: string;
     collection?: string;
     page?: string;
     size?: string;
     trashed?: string;
+    bulk?: string;
+    count?: string;
+    label?: string;
+    error?: string;
   }>;
 }) {
   const { treeId } = await params;
-  const { user, role } = await requireTreeRole(treeId, "viewer");
+  const { user, role, isMember } = await requireTreeRole(treeId, "viewer");
   const {
     type,
     tag,
     person,
+    place,
+    from,
+    to,
     mine,
     scope: scopeParam,
     collection,
     page: pageParam,
     size: sizeParam,
     trashed,
+    bulk,
+    count: bulkCountParam,
+    label: bulkLabel,
+    error,
   } = await searchParams;
 
-  const view = await resolveView(user?.id ?? null, treeId, scopeParam);
+  const yearFrom = parseFilterYear(from);
+  const yearTo = parseFilterYear(to);
+  const fromParam = yearFrom !== undefined ? String(yearFrom) : undefined;
+  const toParam = yearTo !== undefined ? String(yearTo) : undefined;
+
+  const view = await resolveView(isMember ? (user?.id ?? null) : null, treeId, scopeParam);
   // Branch scope is part of the query, not a post-filter: applied afterwards it
   // would interact with paging to produce short pages.
   const filters = {
     type,
     tagId: tag,
     personId: person,
-    uploaderId: mine && user ? user.id : undefined,
+    placeId: place,
+    yearFrom,
+    yearTo,
+    uploaderId: mine && isMember && user ? user.id : undefined,
     collectionId: collection,
     branchIds: view.branchIds,
   };
@@ -78,11 +107,27 @@ export default async function MediaPage({
   const totalPages = pageCount(total, size);
   const page = resolvePageNumber(pageParam, totalPages);
 
+  const canUpload = treeRoleAtLeast(role, "contributor");
+  const canOpenTrash = treeRoleAtLeast(role, "editor");
+  const canEmptyTrash = treeRoleAtLeast(role, "admin");
+
   // Previously the grid loaded every media row in the archive, then fanned out
   // two more unbounded id lookups over the result.
-  const [mediaList, treeTags, filteredPerson] = await Promise.all([
+  const [mediaList, treeTags, treePlaces, treeCollections, filteredPerson] = await Promise.all([
     listMedia(treeId, filters, { limit: size, offset: (page - 1) * size }),
     getDb().select().from(tags).where(eq(tags.treeId, treeId)).orderBy(asc(tags.name)),
+    getDb()
+      .select({ id: places.id, displayName: places.displayName })
+      .from(places)
+      .where(eq(places.treeId, treeId))
+      .orderBy(asc(places.displayName)),
+    canUpload
+      ? getDb()
+          .select({ id: collections.id, name: collections.name })
+          .from(collections)
+          .where(eq(collections.treeId, treeId))
+          .orderBy(asc(collections.name))
+      : [],
     person ? getPersonChoice(treeId, person) : null,
   ]);
 
@@ -90,21 +135,51 @@ export default async function MediaPage({
     treeId,
     mediaList.map((m) => m.id),
   );
-  const canUpload = treeRoleAtLeast(role, "contributor");
-  const canOpenTrash = treeRoleAtLeast(role, "editor");
-  const canEmptyTrash = treeRoleAtLeast(role, "admin");
   const accept = Object.keys(UPLOAD_MIME_TYPES).join(",");
   const storage = canUpload ? await quotaState() : null;
   const storagePercent = storage?.percent ?? 0;
   const showUpload = canUpload && storagePercent < 100;
+
+  const scopeInUrl = scopeParam === "all" || scopeParam === "branch" ? scopeParam : undefined;
+
+  const returnSearch = new URLSearchParams();
+  if (type) returnSearch.set("type", type);
+  if (tag) returnSearch.set("tag", tag);
+  if (person) returnSearch.set("person", person);
+  if (place) returnSearch.set("place", place);
+  if (fromParam) returnSearch.set("from", fromParam);
+  if (toParam) returnSearch.set("to", toParam);
+  if (mine) returnSearch.set("mine", mine);
+  if (scopeInUrl) returnSearch.set("scope", scopeInUrl);
+  if (collection) returnSearch.set("collection", collection);
+  if (page > 1) returnSearch.set("page", String(page));
+  if (sizeParam) returnSearch.set("size", String(size));
+  const returnQuery = returnSearch.toString();
+
+  const bulkCount = Number(bulkCountParam);
+  const bulkNoun = bulkCount === 1 ? "item" : "items";
+
+  const gridItems = mediaList.map((media) => ({
+    id: media.id,
+    label: media.title || media.originalFilename,
+    mediaType: media.mediaType,
+    processingStatus: media.processingStatus,
+    imageSrc:
+      thumbs.get(media.id) ??
+      (isBrowserRenderableImage(media.mimeType) ? mediaUrl(treeId, media.id) : null),
+  }));
 
   const viewQuery = (mineValue: boolean) => {
     const params = new URLSearchParams();
     if (type) params.set("type", type);
     if (tag) params.set("tag", tag);
     if (person) params.set("person", person);
+    if (place) params.set("place", place);
+    if (fromParam) params.set("from", fromParam);
+    if (toParam) params.set("to", toParam);
+    if (collection) params.set("collection", collection);
     if (mineValue) params.set("mine", "1");
-    if (view.scope === "all") params.set("scope", "all");
+    if (scopeInUrl) params.set("scope", scopeInUrl);
     const query = params.toString();
     return `/trees/${treeId}/media${query ? `?${query}` : ""}`;
   };
@@ -125,6 +200,36 @@ export default async function MediaPage({
       </PageHeader>
 
       {trashed && canOpenTrash && <TrashedNotice treeId={treeId} kind="media" id={trashed} />}
+      {error && (
+        <Alert tone="danger" className="mb-4">
+          {error}
+        </Alert>
+      )}
+      {bulk === "tagged" && bulkCount > 0 && (
+        <Alert tone="success" className="mb-4">
+          Tagged {bulkCount} {bulkNoun}
+          {bulkLabel ? ` with “${bulkLabel}”` : ""}.
+        </Alert>
+      )}
+      {bulk === "collected" && bulkCount > 0 && (
+        <Alert tone="success" className="mb-4">
+          Added {bulkCount} {bulkNoun}
+          {bulkLabel ? ` to “${bulkLabel}”` : ""}.
+        </Alert>
+      )}
+      {bulk === "deleted" && bulkCount > 0 && (
+        <Alert tone="success" className="mb-4">
+          Moved {bulkCount} {bulkNoun} to Trash.
+          {canOpenTrash && (
+            <>
+              {" "}
+              <Link href={trashUrl(treeId, "media")} className="underline">
+                Open Trash
+              </Link>
+            </>
+          )}
+        </Alert>
+      )}
 
       {storagePercent >= 100 ? (
         <Alert tone="danger" className="mb-4">
@@ -147,7 +252,7 @@ export default async function MediaPage({
       )}
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
-        {user && (
+        {isMember && (
           <SegmentedLinks
             label="Whose uploads to show"
             items={[
@@ -156,11 +261,12 @@ export default async function MediaPage({
             ]}
           />
         )}
-        {user && (
+        {isMember && (
           <ScopeToggle
+            treeId={treeId}
             basePath={`/trees/${treeId}/media`}
             scope={view.scope}
-            params={{ type, tag, person, mine }}
+            params={{ type, tag, person, place, from: fromParam, to: toParam, mine, collection }}
             anchorName={view.anchorName}
           />
         )}
@@ -169,7 +275,8 @@ export default async function MediaPage({
           className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center xl:ml-auto"
         >
           {mine && <input type="hidden" name="mine" value="1" />}
-          {view.scope === "all" && <input type="hidden" name="scope" value="all" />}
+          {collection && <input type="hidden" name="collection" value={collection} />}
+          {scopeInUrl && <input type="hidden" name="scope" value={scopeInUrl} />}
           <select name="type" defaultValue={type ?? ""} className={`${inputClass} sm:w-auto`}>
             <option value="">All types</option>
             {MEDIA_TYPES.map((mediaType) => (
@@ -181,7 +288,7 @@ export default async function MediaPage({
           <select
             name="tag"
             defaultValue={tag ?? ""}
-            className={`${inputClass} sm:w-auto sm:max-w-56`}
+            className={`${inputClass} sm:w-auto sm:max-w-48`}
           >
             <option value="">All tags</option>
             {treeTags.map((treeTag) => (
@@ -190,6 +297,41 @@ export default async function MediaPage({
               </option>
             ))}
           </select>
+          {treePlaces.length > 0 && (
+            <select
+              name="place"
+              aria-label="Filter by place"
+              defaultValue={place ?? ""}
+              className={`${inputClass} col-span-2 sm:w-auto sm:max-w-48`}
+            >
+              <option value="">All places</option>
+              {treePlaces.map((treePlace) => (
+                <option key={treePlace.id} value={treePlace.id}>
+                  {treePlace.displayName}
+                </option>
+              ))}
+            </select>
+          )}
+          <input
+            name="from"
+            type="number"
+            min={1}
+            max={9999}
+            aria-label="From year"
+            defaultValue={fromParam ?? ""}
+            placeholder="From year"
+            className={`${inputClass} sm:w-28`}
+          />
+          <input
+            name="to"
+            type="number"
+            min={1}
+            max={9999}
+            aria-label="To year"
+            defaultValue={toParam ?? ""}
+            placeholder="To year"
+            className={`${inputClass} sm:w-24`}
+          />
           <PersonPicker
             // A new filter in the URL means a new starting point, not an edit of this one.
             key={person ?? ""}
@@ -198,9 +340,9 @@ export default async function MediaPage({
             ariaLabel="Filter by person"
             placeholder="Anyone"
             initial={filteredPerson}
-            className="sm:w-72"
+            className="col-span-2 sm:w-64"
           />
-          <button type="submit" className={subtleButtonClass}>
+          <button type="submit" className={`${subtleButtonClass} col-span-2 sm:w-auto`}>
             Filter
           </button>
         </form>
@@ -215,16 +357,14 @@ export default async function MediaPage({
           </p>
         </Card>
       ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-          {mediaList.map((media) => (
-            <MediaThumb
-              key={media.id}
-              treeId={treeId}
-              media={media}
-              thumbUrl={thumbs.get(media.id)}
-            />
-          ))}
-        </div>
+        <MediaGrid
+          treeId={treeId}
+          items={gridItems}
+          canSelect={canUpload}
+          canDelete={canOpenTrash}
+          collections={treeCollections}
+          returnQuery={returnQuery}
+        />
       )}
 
       {total > 0 && (
@@ -234,8 +374,11 @@ export default async function MediaPage({
             type,
             tag,
             person,
+            place,
+            from: fromParam,
+            to: toParam,
             mine,
-            scope: view.scope === "all" ? "all" : undefined,
+            scope: scopeInUrl,
             collection,
             ...(sizeParam ? { size: String(size) } : {}),
           }}
