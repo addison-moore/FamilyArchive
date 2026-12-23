@@ -1,23 +1,78 @@
 "use server";
 
-import { requireMemberRole } from "@familyarchive/auth";
+import { requireMemberRole, requireTreeRole } from "@familyarchive/auth";
 import { getDb, people, relationships, userTreePreferences } from "@familyarchive/db";
 import {
   isParentRelationshipType,
   isPartnerRelationshipType,
   isRelationshipType,
 } from "@familyarchive/shared";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { recordAudit } from "@/lib/audit";
 import { getPerson } from "@/lib/people";
+import { saveViewScope } from "@/lib/preferences";
 import { isTreeViewMode } from "@/lib/tree-graph";
 
 function treePath(treeId: string, extra?: Record<string, string>): string {
   const params = new URLSearchParams(extra);
   const query = params.toString();
   return `/trees/${treeId}${query ? `?${query}` : ""}`;
+}
+
+const SCOPE_RETURN_PAGES = new Set(["people", "media", "search"]);
+const SCOPE_PRESERVED_PARAMS = new Set([
+  "q",
+  "selected",
+  "size",
+  "type",
+  "tag",
+  "person",
+  "place",
+  "from",
+  "to",
+  "mine",
+  "collection",
+  "uploader",
+  "year",
+]);
+
+/** Persist the signed-in member's My branch / Everyone preference for this archive. */
+export async function setViewScopeAction(formData: FormData): Promise<void> {
+  const treeId = String(formData.get("treeId") ?? "");
+  const scopeRaw = String(formData.get("scope") ?? "");
+  const scope = scopeRaw === "all" ? "all" : "branch";
+  const { user, isMember } = await requireTreeRole(treeId, "viewer");
+
+  const basePathRaw = String(formData.get("basePath") ?? "");
+  const section = basePathRaw.startsWith(`/trees/${treeId}/`)
+    ? basePathRaw.slice(`/trees/${treeId}/`.length)
+    : "";
+  const targetPath = SCOPE_RETURN_PAGES.has(section)
+    ? `/trees/${treeId}/${section}`
+    : `/trees/${treeId}/people`;
+
+  const params = new URLSearchParams();
+  for (const [key, value] of formData.entries()) {
+    if (!key.startsWith("p:")) continue;
+    const paramName = key.slice(2);
+    const paramValue = String(value).trim();
+    if (SCOPE_PRESERVED_PARAMS.has(paramName) && paramValue) {
+      params.set(paramName, paramValue);
+    }
+  }
+
+  if (user && isMember) {
+    await saveViewScope(user.id, treeId, scope);
+    revalidatePath(`/trees/${treeId}`, "layout");
+  } else {
+    params.set("scope", scope);
+  }
+
+  const query = params.toString();
+  redirect(`${targetPath}${query ? `?${query}` : ""}`);
 }
 
 /** Personal preference — any member can set their own starting person. */

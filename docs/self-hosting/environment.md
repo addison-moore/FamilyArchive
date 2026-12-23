@@ -72,8 +72,10 @@ audit entries daily. The audit view lives under each archive's settings
 
 ## OCR
 
-`OCR_LANGUAGES` (default `eng`) — Tesseract language codes, `+`-separated. See
-[ocr-ai.md](ocr-ai.md).
+| Variable        | Default | Description                                                                        |
+| --------------- | ------- | ---------------------------------------------------------------------------------- |
+| `OCR_LANGUAGES` | `eng`   | Tesseract language codes, `+`-separated                                            |
+| `OCR_MAX_PAGES` | `200`   | Maximum PDF pages OCR'd per document (`0` = unlimited); see [ocr-ai.md](ocr-ai.md) |
 
 ## External AI providers (disabled by default)
 

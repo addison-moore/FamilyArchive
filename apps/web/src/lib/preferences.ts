@@ -2,6 +2,8 @@ import { getDb, userTreePreferences } from "@familyarchive/db";
 import { DEFAULT_PAGE_SIZE, parsePageSize, type PageSize } from "@familyarchive/shared";
 import { and, eq } from "drizzle-orm";
 
+import type { ViewScope } from "@/lib/branch";
+
 /** Per-user, per-tree browsing preferences that outlive a session. */
 
 /**
@@ -34,5 +36,20 @@ export async function savePeoplePageSize(
     .onConflictDoUpdate({
       target: [userTreePreferences.userId, userTreePreferences.treeId],
       set: { peoplePageSize: size, updatedAt: new Date() },
+    });
+}
+
+/** Remember the user's My branch / Everyone toggle across views and sessions. */
+export async function saveViewScope(
+  userId: string,
+  treeId: string,
+  scope: ViewScope,
+): Promise<void> {
+  await getDb()
+    .insert(userTreePreferences)
+    .values({ userId, treeId, viewScope: scope })
+    .onConflictDoUpdate({
+      target: [userTreePreferences.userId, userTreePreferences.treeId],
+      set: { viewScope: scope, updatedAt: new Date() },
     });
 }

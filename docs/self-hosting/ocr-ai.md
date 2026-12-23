@@ -8,9 +8,10 @@ inside the worker container — no external service, nothing leaves your server.
 - **What gets OCR'd:** PDFs and media whose type is set to _Document_
   automatically after upload; editors can also press **Extract text** on a media
   detail page (e.g. after reclassifying a photo of a letter as a document).
-- **PDFs** are rendered at 300 dpi and OCR'd page by page, up to the first 20 pages;
-  page markers separate the text, and the detail page says when a longer document
-  was only partly read.
+- **PDFs** are rendered at 300 dpi and OCR'd one page at a time (removing each
+  temporary page image as it finishes), up to `OCR_MAX_PAGES` (default `200`;
+  set to `0` for unlimited). Page markers separate the text, and the detail page
+  says when a longer document was only partly read.
 - **Languages:** English data ships in the image. For other languages, add the
   Tesseract data package to `docker/worker.Dockerfile` (e.g.
   `tesseract-ocr-data-deu`) and set:

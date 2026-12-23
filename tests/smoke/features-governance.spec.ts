@@ -71,13 +71,21 @@ test("branch view shows blood kin only; Everyone shows the whole archive", async
   await expect(ownerPage.getByRole("link", { name: /Barnaby Pemberton/ })).toBeVisible();
   await expect(ownerPage.getByRole("link", { name: /Cordelia Winslow/ })).toHaveCount(0);
 
-  await ownerPage.getByRole("link", { name: "Everyone" }).click();
-  await ownerPage.waitForURL(/scope=all/);
+  await ownerPage.getByRole("button", { name: "Everyone" }).click();
   await expect(ownerPage.getByRole("link", { name: /Cordelia Winslow/ })).toBeVisible();
   await expect(ownerPage.getByText("2 of 3 people")).toHaveCount(0);
 
-  await ownerPage.getByRole("link", { name: "My branch" }).click();
-  await ownerPage.waitForURL(/scope=branch/);
+  // Scope preference persists across navigation without a query parameter.
+  await ownerPage.goto(`/trees/${treeId}/media`);
+  await expect(ownerPage.getByRole("button", { name: "Everyone" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await ownerPage.goto(`/trees/${treeId}/people`);
+  await expect(ownerPage.getByRole("link", { name: /Cordelia Winslow/ })).toBeVisible();
+
+  await ownerPage.getByRole("button", { name: "My branch" }).click();
+  await expect(ownerPage.getByText("2 of 3 people")).toBeVisible();
   await expect(ownerPage.getByRole("link", { name: /Cordelia Winslow/ })).toHaveCount(0);
 });
 

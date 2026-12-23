@@ -69,9 +69,14 @@ export async function AppHeader({ nav, trailing }: { nav?: ReactNode; trailing?:
                   Account settings
                 </Link>
                 {user.role === "owner" && (
-                  <Link href="/admin/users" className={menuItemClass}>
-                    Manage users
-                  </Link>
+                  <>
+                    <Link href="/admin/users" className={menuItemClass}>
+                      Manage users
+                    </Link>
+                    <Link href="/admin/status" className={menuItemClass}>
+                      System status
+                    </Link>
+                  </>
                 )}
                 <form
                   action={async () => {

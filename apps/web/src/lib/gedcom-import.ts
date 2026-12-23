@@ -11,7 +11,7 @@ import {
 } from "@familyarchive/db";
 import { parseGedcom, type GedcomEvent, type GedcomIndividual } from "@familyarchive/gedcom";
 import type { RelationshipType } from "@familyarchive/shared";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 /** An import failure the person importing can act on; its message is shown to them. */
 export class GedcomImportError extends Error {}
@@ -107,28 +107,42 @@ export async function importGedcom(
     const sourceId = sourceRows[0]?.id;
     if (!sourceId) throw new Error("Failed to record import source");
 
-    // Places: find-or-create within the archive (shared across sources).
+    // Places: find-or-create case-insensitively within the archive (shared across sources).
     const placeIdByName = new Map<string, string>();
     const resolvePlace = async (raw: string | null | undefined): Promise<string | null> => {
-      const displayName = raw?.trim();
+      const displayName = raw?.trim().replace(/\s+/g, " ");
       if (!displayName) return null;
-      const cached = placeIdByName.get(displayName);
+      const rawImported = raw?.trim() || displayName;
+      const cacheKey = displayName.toLowerCase();
+      const cached = placeIdByName.get(cacheKey);
       if (cached) return cached;
-      const existing = await tx
-        .select({ id: places.id })
-        .from(places)
-        .where(and(eq(places.treeId, treeId!), eq(places.displayName, displayName)))
-        .limit(1);
+      const findExisting = () =>
+        tx
+          .select({ id: places.id })
+          .from(places)
+          .where(
+            and(
+              eq(places.treeId, treeId!),
+              sql`lower(${places.displayName}) = lower(${displayName})`,
+            ),
+          )
+          .limit(1);
+      const existing = await findExisting();
       let id = existing[0]?.id;
       if (!id) {
         const inserted = await tx
           .insert(places)
-          .values({ treeId: treeId!, displayName, rawImported: displayName })
+          .values({ treeId: treeId!, displayName, rawImported })
+          .onConflictDoNothing()
           .returning({ id: places.id });
         id = inserted[0]?.id;
+        if (!id) {
+          const raced = await findExisting();
+          id = raced[0]?.id;
+        }
       }
       if (!id) throw new Error(`Failed to resolve place: ${displayName}`);
-      placeIdByName.set(displayName, id);
+      placeIdByName.set(cacheKey, id);
       return id;
     };
 

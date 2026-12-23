@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { access, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -11,8 +11,8 @@ import { getDb, mediaItems, mergeMediaMetadata } from "@familyarchive/db";
 import {
   AI_QUEUE,
   isOcrEligible,
-  MAX_PDF_PREVIEW_PAGES,
   OCR_QUEUE,
+  resolveOcrPageCap,
   type AiCleanupJob,
   type OcrJob,
   type TextJobStatus,
@@ -64,7 +64,16 @@ async function tesseract(imagePath: string, languages: string): Promise<string> 
   return stdout.trim();
 }
 
-/** OCR job: Tesseract over the original image or 300 dpi PDF pages (first MAX_PDF_PREVIEW_PAGES). */
+async function fileExists(filePath: string): Promise<boolean> {
+  try {
+    await access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** OCR job: Tesseract over the original image or 300 dpi PDF pages, rendered one page at a time. */
 async function runOcr(job: Job<OcrJob>, logger: pino.Logger): Promise<void> {
   const { mediaId, treeId } = job.data;
   const db = getDb();
@@ -97,33 +106,55 @@ async function runOcr(job: Job<OcrJob>, logger: pino.Logger): Promise<void> {
     // the raw file failed every time.
     if (media.mimeType === "application/pdf") {
       totalPages = await pdfPageCount(sourcePath);
-      // Higher DPI than the visual previews — Tesseract needs ~300 dpi.
-      await execFileAsync(
-        "pdftoppm",
-        [
-          "-png",
-          "-r",
-          "300",
-          "-gray",
-          "-l",
-          String(MAX_PDF_PREVIEW_PAGES),
-          sourcePath,
-          path.join(workDir, "ocr"),
-        ],
-        EXEC_LIMITS,
-      );
-      const pageFiles = (await readdir(workDir))
-        .filter((name) => /^ocr-\d+\.png$/.test(name))
-        .sort();
-      if (pageFiles.length === 0) throw new Error("PDF produced no pages to OCR");
-      pages = pageFiles.length;
+      const limit = resolveOcrPageCap(totalPages, env.OCR_MAX_PAGES);
+      const pagePrefix = path.join(workDir, "ocr-page");
+      const pagePng = `${pagePrefix}.png`;
       const parts: string[] = [];
-      for (const [index, name] of pageFiles.entries()) {
-        const pageText = await tesseract(path.join(workDir, name), languages);
-        parts.push(pages > 1 ? `--- Page ${index + 1} ---\n${pageText}` : pageText);
-        await job.updateProgress(Math.round(((index + 1) / pageFiles.length) * 100));
+
+      // Render one page at a time at 300 dpi and delete its PNG right after
+      // Tesseract finishes so long documents stay bounded in disk and time.
+      for (let page = 1; limit === null || page <= limit; page++) {
+        await rm(pagePng, { force: true });
+        try {
+          await execFileAsync(
+            "pdftoppm",
+            [
+              "-png",
+              "-r",
+              "300",
+              "-gray",
+              "-f",
+              String(page),
+              "-l",
+              String(page),
+              "-singlefile",
+              sourcePath,
+              pagePrefix,
+            ],
+            EXEC_LIMITS,
+          );
+        } catch (error) {
+          if (totalPages === null && parts.length > 0) break;
+          throw error;
+        }
+        if (!(await fileExists(pagePng))) {
+          if (parts.length > 0) break;
+          throw new Error("PDF produced no pages to OCR");
+        }
+        const pageText = await tesseract(pagePng, languages);
+        await rm(pagePng, { force: true });
+        parts.push(pageText);
+        if (limit !== null && limit > 0) {
+          await job.updateProgress(Math.round((page / limit) * 100));
+        }
       }
-      text = parts.join("\n\n");
+
+      if (parts.length === 0) throw new Error("PDF produced no pages to OCR");
+      pages = parts.length;
+      text =
+        pages > 1
+          ? parts.map((part, index) => `--- Page ${index + 1} ---\n${part}`).join("\n\n")
+          : parts[0]!;
     } else {
       text = await tesseract(
         await readableImagePath(sourcePath, media.mimeType, workDir),

@@ -21,7 +21,9 @@ import {
   isOcrEligible,
   MAX_PDF_PREVIEW_PAGES,
   MEDIA_QUEUE,
+  needsImagePreview,
   OCR_QUEUE,
+  PREVIEW_SIZE,
   THUMB_SIZE,
   type FaceDetectJob,
   type DerivativeKind,
@@ -30,11 +32,12 @@ import {
   type ProcessingStatus,
 } from "@familyarchive/shared";
 import { Queue, Worker, type ConnectionOptions, type Job } from "bullmq";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import sharp from "sharp";
 import type pino from "pino";
 
 import { EXEC_LIMITS } from "./exec-limits";
+import { extractImageExif, parseExifBuffer, type ExifMetadata } from "./exif";
 import { readableImagePath } from "./image-input";
 import { storageDriverFor } from "./storage";
 
@@ -65,13 +68,41 @@ async function makeThumb(sourcePath: string, outPath: string): Promise<Derivativ
   };
 }
 
+async function makePreview(sourcePath: string, outPath: string): Promise<DerivativeOutput> {
+  const result = await sharp(sourcePath, { failOn: "error" })
+    .rotate() // match face-detection orientation so relative face boxes align
+    .resize(PREVIEW_SIZE, PREVIEW_SIZE, { fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 86 })
+    .toFile(outPath);
+  return {
+    kind: "preview",
+    page: 0,
+    fileName: "preview_2048.webp",
+    localPath: outPath,
+    width: result.width,
+    height: result.height,
+  };
+}
+
 async function processImage(
   sourcePath: string,
   mimeType: string,
   workDir: string,
-): Promise<DerivativeOutput[]> {
+): Promise<{ outputs: DerivativeOutput[]; exif: ExifMetadata | null }> {
   const readable = await readableImagePath(sourcePath, mimeType, workDir);
-  return [await makeThumb(readable, path.join(workDir, "thumb_512.webp"))];
+  const meta = await sharp(readable, { failOn: "error" }).metadata();
+  // Read EXIF from the already-opened metadata first; if HEIC conversion to PNG
+  // stripped EXIF, fall back to reading the original file header.
+  const exif =
+    (meta.exif && meta.exif.length > 0 ? parseExifBuffer(meta.exif) : null) ??
+    (readable !== sourcePath ? await extractImageExif(sourcePath) : null);
+  const outputs: DerivativeOutput[] = [
+    await makeThumb(readable, path.join(workDir, "thumb_512.webp")),
+  ];
+  if (needsImagePreview(mimeType, meta.width, meta.height)) {
+    outputs.push(await makePreview(readable, path.join(workDir, "preview_2048.webp")));
+  }
+  return { outputs, exif };
 }
 
 /**
@@ -217,8 +248,11 @@ async function processMedia(
     // Chosen from the MIME type, not the media type: the media type is a label
     // people can change (a PDF filed as a document is still a PDF).
     let outputs: DerivativeOutput[] = [];
+    let exif: ExifMetadata | null = null;
     if (media.mimeType.startsWith("image/")) {
-      outputs = await processImage(sourcePath, media.mimeType, workDir);
+      const processed = await processImage(sourcePath, media.mimeType, workDir);
+      outputs = processed.outputs;
+      exif = processed.exif;
     } else if (media.mimeType.startsWith("video/")) {
       outputs = await processVideo(sourcePath, media.mimeType, workDir);
     } else if (media.mimeType === "application/pdf") {
@@ -264,8 +298,43 @@ async function processMedia(
       return;
     }
 
+    if (exif) {
+      await db
+        .update(mediaItems)
+        .set({
+          metadata: mergeMediaMetadata("exif", {
+            capturedAt: exif.capturedAt,
+            make: exif.make,
+            model: exif.model,
+          }),
+          updatedAt: new Date(),
+        })
+        .where(eq(mediaItems.id, mediaId));
+      // Prefill the capture date only when every date part is still blank so
+      // manual edits (even saved while processing ran) are never overwritten.
+      if (exif.date) {
+        await db
+          .update(mediaItems)
+          .set({
+            dateYear: exif.date.year,
+            dateMonth: exif.date.month,
+            dateDay: exif.date.day,
+            dateApprox: false,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(mediaItems.id, mediaId),
+              isNull(mediaItems.dateYear),
+              isNull(mediaItems.dateMonth),
+              isNull(mediaItems.dateDay),
+            ),
+          );
+      }
+    }
+
     await setStatus(mediaId, "processed");
-    // Fold the new derivatives into the instance storage counter (quota plan).
+    // Fold the new derivatives into the instance storage counter.
     await recomputeInstanceUsage();
     logger.info({ mediaId, derivatives: outputs.length }, "media processed");
 

@@ -8,7 +8,7 @@ import {
   treeRoleAtLeast,
   type TreeRole,
 } from "@familyarchive/shared";
-import { and, asc, count, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
 
 export type MediaRow = typeof mediaItems.$inferSelect;
 
@@ -97,6 +97,9 @@ interface MediaFilters {
   type?: string;
   tagId?: string;
   personId?: string;
+  placeId?: string;
+  yearFrom?: number;
+  yearTo?: number;
   uploaderId?: string;
   collectionId?: string;
   /**
@@ -112,6 +115,9 @@ function mediaConditions(treeId: string, filters: MediaFilters): SQL[] {
   const conditions: SQL[] = [eq(mediaItems.treeId, treeId), isNull(mediaItems.deletedAt)];
   if (filters.type)
     conditions.push(eq(mediaItems.mediaType, filters.type as MediaRow["mediaType"]));
+  if (filters.placeId) conditions.push(eq(mediaItems.placeId, filters.placeId));
+  if (filters.yearFrom !== undefined) conditions.push(gte(mediaItems.dateYear, filters.yearFrom));
+  if (filters.yearTo !== undefined) conditions.push(lte(mediaItems.dateYear, filters.yearTo));
   if (filters.uploaderId) conditions.push(eq(mediaItems.uploaderId, filters.uploaderId));
   if (filters.personId) {
     // Simple people tags OR assigned face boxes both count.

@@ -42,7 +42,7 @@ export default async function PeoplePage({
   }>;
 }) {
   const { treeId } = await params;
-  const { user, role } = await requireTreeRole(treeId, "viewer");
+  const { user, role, isMember } = await requireTreeRole(treeId, "viewer");
   const {
     q,
     selected,
@@ -52,9 +52,10 @@ export default async function PeoplePage({
     trashed,
   } = await searchParams;
 
+  const memberUserId = isMember ? (user?.id ?? null) : null;
   const [view, storedSize] = await Promise.all([
-    resolveView(user?.id ?? null, treeId, scopeParam),
-    storedPeoplePageSize(user?.id ?? null, treeId),
+    resolveView(memberUserId, treeId, scopeParam),
+    storedPeoplePageSize(memberUserId, treeId),
   ]);
   // An explicit ?size= wins (it is how anonymous visitors hold a choice for the
   // visit); otherwise the saved preference decides.
@@ -84,11 +85,12 @@ export default async function PeoplePage({
 
   const canEdit = treeRoleAtLeast(role, "editor");
 
-  // Carried across list navigation. `size` only when the URL is the source of
-  // truth for it, so a signed-in user's links stay clean.
+  // Carried across list navigation. `scope` and `size` only when the URL is the
+  // source of truth for them, so a signed-in user's links stay clean.
+  const scopeInUrl = scopeParam === "all" || scopeParam === "branch" ? scopeParam : undefined;
   const listParams = {
     ...(q ? { q } : {}),
-    ...(view.scope === "all" ? { scope: "all" } : {}),
+    ...(scopeInUrl ? { scope: scopeInUrl } : {}),
     ...(sizeInUrl ? { size: String(sizeInUrl) } : {}),
   };
 
@@ -98,34 +100,45 @@ export default async function PeoplePage({
         <PageHeader
           title="People"
           actions={
-            canEdit && (
-              <>
+            <>
+              {canEdit && (
                 <Link
                   href={`/trees/${treeId}/people/new`}
                   className={`${buttonClass} no-underline`}
                 >
                   Add person
                 </Link>
-                <Link
-                  href={`/trees/${treeId}/duplicates`}
-                  className={`${subtleButtonClass} no-underline`}
-                >
-                  Duplicates
-                </Link>
-                <Link
-                  href={trashUrl(treeId, "people")}
-                  className={`${subtleButtonClass} no-underline`}
-                >
-                  Trash
-                </Link>
-              </>
-            )
+              )}
+              <Link
+                href={`/trees/${treeId}/places`}
+                className={`${subtleButtonClass} no-underline`}
+              >
+                Places
+              </Link>
+              {canEdit && (
+                <>
+                  <Link
+                    href={`/trees/${treeId}/duplicates`}
+                    className={`${subtleButtonClass} no-underline`}
+                  >
+                    Duplicates
+                  </Link>
+                  <Link
+                    href={trashUrl(treeId, "people")}
+                    className={`${subtleButtonClass} no-underline`}
+                  >
+                    Trash
+                  </Link>
+                </>
+              )}
+            </>
           }
         />
         {trashed && canEdit && <TrashedNotice treeId={treeId} kind="person" id={trashed} />}
         <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-          {user && (
+          {isMember && (
             <ScopeToggle
+              treeId={treeId}
               basePath={`/trees/${treeId}/people`}
               scope={view.scope}
               params={{ ...listParams, selected }}
@@ -138,7 +151,7 @@ export default async function PeoplePage({
             </span>
           )}
           <form method="GET" className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
-            {view.scope === "all" && <input type="hidden" name="scope" value="all" />}
+            {scopeInUrl && <input type="hidden" name="scope" value={scopeInUrl} />}
             {sizeInUrl && <input type="hidden" name="size" value={sizeInUrl} />}
             <input
               name="q"

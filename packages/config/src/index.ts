@@ -40,6 +40,8 @@ const envSchema = z.object({
 
   // OCR: Tesseract language codes, "+"-separated (e.g. "eng+deu").
   OCR_LANGUAGES: z.string().default("eng"),
+  // Maximum PDF pages OCR'd per document; 0 = unlimited.
+  OCR_MAX_PAGES: z.coerce.number().int().min(0).default(200),
 
   // Audit log retention in days; 0/unset keeps entries forever.
   AUDIT_RETENTION_DAYS: z.coerce.number().int().min(0).default(0),

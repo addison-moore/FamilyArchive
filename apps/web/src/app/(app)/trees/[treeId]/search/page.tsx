@@ -38,7 +38,7 @@ export default async function SearchPage({
 
   const db = getDb();
   const [view, treeTags, filteredPerson, uploaders] = await Promise.all([
-    resolveView(user?.id ?? null, treeId, scopeParam),
+    resolveView(isMember ? (user?.id ?? null) : null, treeId, scopeParam),
     db.select().from(tags).where(eq(tags.treeId, treeId)).orderBy(asc(tags.name)),
     person ? getPersonChoice(treeId, person) : null,
     // Public mode opens the archive's content, not the list of who belongs to it:
@@ -81,11 +81,14 @@ export default async function SearchPage({
       results.places.length
     : 0;
 
+  const scopeInUrl = scopeParam === "all" || scopeParam === "branch" ? scopeParam : undefined;
+
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader title="Search">
-        {user && (
+        {isMember && (
           <ScopeToggle
+            treeId={treeId}
             basePath={`/trees/${treeId}/search`}
             scope={view.scope}
             params={{ q: query, type, tag, person, uploader, year }}
@@ -95,7 +98,7 @@ export default async function SearchPage({
       </PageHeader>
 
       <form method="GET" className="mb-6 max-w-4xl space-y-2">
-        {view.scope === "all" && <input type="hidden" name="scope" value="all" />}
+        {scopeInUrl && <input type="hidden" name="scope" value={scopeInUrl} />}
         <div className="flex gap-2">
           <input
             name="q"
@@ -242,9 +245,12 @@ export default async function SearchPage({
               <ul className="flex flex-wrap gap-2">
                 {results.places.map((place) => (
                   <li key={place.id}>
-                    <span className="rounded-full bg-archive-100 px-3 py-1.5 text-sm">
+                    <Link
+                      href={`/trees/${treeId}/places/${place.id}`}
+                      className="inline-block rounded-full bg-archive-100 px-3 py-1.5 text-sm no-underline hover:bg-archive-200/70"
+                    >
                       📍 {place.displayName}
-                    </span>
+                    </Link>
                   </li>
                 ))}
               </ul>
